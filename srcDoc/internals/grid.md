@@ -52,31 +52,23 @@ nCPUs = (nBlocksLon) \times (nBlocksLat)
 
 ### Cells
 
-In `ModSize.f90`, the following variables are defined:
+The size of each block (`nLons`, `nLats` and `nAlts`) is set with
+`./Config.pl -g=nLons,nLats,nAlts` (for example `./Config.pl -g=9,9,50`),
+which writes it into `srcUABATL/BATL_size.f90`; `ModSize.f90` takes it from
+there. With these values there are 9 cells in latitude, 9 cells in longitude
+and 50 altitude cells on each block.
 
-```fortran
-integer, parameter :: nLons = 9
-integer, parameter :: nLats = 9
-integer, parameter :: nAlts = 50
-
-integer, parameter :: nBlocksMax = 1
-```
-
-The first three variables (`nLons`, `nLats` and `nAlts`) define the size of each
-block. In the defaults shown above, there are 9 cells in latitude, 9 cells in
-longitude and 50 altitude cells on each block.
-
-The final variable (`nBlocksMax`) defines the maximum number of blocks you can
-have on a single processor. This is deprecated and should be left at 1.
+The maximum number of blocks on a single processor (`nBlocksMax`) is not a
+compile-time setting: `#GRIDBLOCK` (or `#GRIDBLOCKALL`) in `UAM.in` sets it,
+and without it each processor gets enough blocks for the root grid. A
+refined grid needs `#GRIDBLOCK`.
 
 !!! note
     If you change any of these parameters, you have to recompile the code.
 
 !!! warning
-    Running with more than one block per processor is not supported. On startup
-    (`src/initialize.f90`) GITM prints a warning if a processor ends up with more
-    than one block, and stops the run outright if it is an Earth run, uses
-    `#DYNAMO`, or uses `#GITMBCS`.
+    `#GITMBCS` cannot run with more than one block per processor
+    (`src/initialize.f90` stops the run).
 
 
 ## Horizontal Resolution
@@ -225,13 +217,9 @@ experimental.
 GITM can run in 1D mode, in which the call to advance_horizontal is not
 completed. This means that GITM runs exactly the same way, but ignoring
 all of the horizontal advection terms. You have to do two things to make
-GITM run in 1D. First, in `ModSize.f90`:
+GITM run in 1D. First, configure one cell in latitude and longitude:
 
-    integer, parameter :: nLons = 1
-    integer, parameter :: nLats = 1
-    integer, parameter :: nAlts = 50
-
-    integer, parameter :: nBlocksMax = 1
+    ./Config.pl -g=1,1,50
 
 This tells the code that you only want one single latitude and longitude
 location. To specify the exact location, in `UAM.in`:

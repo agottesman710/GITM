@@ -18,6 +18,7 @@ block per processor) gives different output after the fix.
 | `src/ModGITM.f90` (`ExB`, `EField` and about 100 other arrays) | Static arrays read before they are set (e.g. `UA_calc_electrodynamics` reads `EField` during initialize; `minval(IDensityS)` over unused blocks). | All block arrays are allocated and zeroed in `init_mod_gitm`. | No change (gfortran zero-filled them). |
 | `src/ModSources.f90` | Allocatable source arrays (e.g. `LowAtmosRadRate`) not initialized. | Zeroed when allocated. | No change for Earth. |
 | `srcSphereAB` (old grid library) | `AB_ITER_create` kept a pointer to a dummy argument whose actual (`uam_grp`) had no `TARGET`: a dangling pointer. | The library is replaced by BATL. | None. |
+| `src/output_common.f90`, `output_3demi`, `output_1demi` | `Emissions` holds interior cells only (`1:nLons, 1:nLats, 1:nAlts`), but the writers looped over the ghost cells (`-1:nLons+2`, ...) and read it out of bounds. | The output producers (`fill_3demi`, `fill_1demi`, from the couple2swmf output system) write the interior only. | 3DEMI/1DEMI files have no ghost cells; before, they could not be written at all (see `bad_outputtype` below). |
 
 ## Wrong with more than one block per processor
 
@@ -55,6 +56,10 @@ gone, and a run gives byte-identical output on any number of processors.
 | `Config.pl -s` | `share`'s `show_settings_` exits before GITM's `show_settings`, so the grid size was never shown. | GITM's settings first. | None. |
 | `share/Scripts/DiffNum.py` (used by `srcTests/auto_test/run_all_tests.sh`) | `#!/usr/bin/env python`: there is no `python` on macOS, so the test comparison could not run. | `python3`. | None. |
 | `ext/Electrodynamics` (separate repository, `run_weimer05_model`) | `setmodel` was called only when the dipole tilt changed, so changes of IMF By, Bz, solar wind speed or density were ignored until the next tilt change. | Call it when any of them changes. **Fixed only in the local clone; needs a pull request to GITMCode/Electrodynamics.** | Weimer05 potential follows the drivers. |
+| `src/output_common.f90`, `bad_outputtype` | `NameValidTypes` lacks `3DEMI` and `1DEMI`, so `#SAVEPLOTS` refused them although their writers exist. | The type list is the output system's `is_known_output_type`. | 3DEMI/1DEMI can be requested. |
+| `src/output_common.f90`, `output_3dthm` (`Conduction`, `ChemicalHeatingRate`) and `output_3dmoh` (`Visc_Ve_rshear`, `Visc_Vn_rshear`) | Divided by `dt`, which is 0 at the output before the first step: Inf/NaN in the initial file (a floating-point trap with `-ffpe-trap=zero`). | 0 when `dt = 0` (`fill_3dthm`, `fill_3dmoh`). | Only the initial 3DTHM/3DMOH file changes (0 instead of Inf/NaN). |
+| `srcPython/pGITM.py`, `read_header` (TIME) | The milliseconds of the header were passed as the seventh argument of `datetime.datetime`, which is microseconds: the file times were off by up to 1 ms (999 us instead of 999 ms). | `iMilli*1000`. | Times with milliseconds only (sub-second outputs). |
+| `Makefile`, `install` | The files touched at installation were found through `${UADIR}` (`${UADIR}/srcSphereAB`); in the SWMF, `UADIR` still points to the previously selected UA version (`UA/Empty` on a fresh install) while the components are installed, so `Config.pl -install` failed for GITM. couple2swmf had fixed it for srcSphereAB. | Paths relative to the GITM directory (also for srcUABATL and srcCoupleIE). | SWMF installation only. |
 
 ## Found but not fixed
 

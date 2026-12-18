@@ -204,15 +204,17 @@ was developed at NRL.
 
 GITM uses a 2d domain decomposition with blocks. This means that in
 each direction, you set the number of cells in each block with
-`./Config.pl -g=nLons,nLats,nAlts,nBlocksMax` (for example
-`./Config.pl -g=8,8,50,4`), which writes them into
+`./Config.pl -g=nLons,nLats,nAlts` (for example
+`./Config.pl -g=8,8,50`), which writes them into
 srcUABATL/BATL_size.f90, the only place the block size is set. nLons and
 nLats must be even. You can then set the resolution by asking for the
-number of blocks you want in the `UAM.in` file. nBlocksMax is the default
-number of blocks per processor; `#GRIDBLOCK` in `UAM.in` changes it.
+number of blocks you want in the `UAM.in` file. The maximum number of
+blocks per processor is set at run time only, with `#GRIDBLOCK` in
+`UAM.in`; without it each processor gets enough blocks for the root grid
+(a refined grid needs `#GRIDBLOCK`).
 
 If you wanted a grid that is (for example) 1 deg (lat) by 5 deg (lon)
-with 18 cells per block (`-g=18,18,50,1`), you would need 10 blocks
+with 18 cells per block (`-g=18,18,50`), you would need 10 blocks
 (18 x 10 = 180 cells) in latitude and 4 blocks (18 x 4 = 72 cells) in
 longitude, 40 blocks in all. You can change the `UAM.in` file for these
 number of blocks. With one block per processor that needs 40 processors;

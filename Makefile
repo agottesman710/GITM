@@ -23,12 +23,14 @@ help:
 src/ModSize.f90:
 	cp src/ModSize.f90.orig src/ModSize.f90
 
+# Relative to this directory: in the SWMF, UADIR may still point to another
+# UA version (UA/Empty) when the components are installed
 INSTALLFILES =  src/Makefile.DEPEND \
 		src/Makefile.RULES  \
-		${BATLDIR}/Makefile.DEPEND \
+		srcUABATL/Makefile.DEPEND \
 		srcInterface/Makefile.DEPEND \
 		srcGlow/Makefile.DEPEND \
-		${COUPLEIEDIR}/Makefile.DEPEND
+		srcCoupleIE/Makefile.DEPEND
 
 install: src/ModSize.f90
 	touch ${INSTALLFILES}
@@ -47,9 +49,9 @@ VERSION:
 	@echo
 
 GITM:
-	@# A src/ModSize.f90 from before the block size moved to
-	@# srcUABATL/BATL_size.f90 is converted by Config.pl (keeping its sizes)
-	@grep -qi "use UABATL_size" src/ModSize.f90 2>/dev/null || ./Config.pl
+	@# An older src/ModSize.f90 (it set the block size or the number of
+	@# blocks at compile time) is replaced by Config.pl (keeping the sizes)
+	@cmp -s src/ModSize.f90 src/ModSize.f90.orig || ./Config.pl
 	@cd ${SHAREDIR}; echo "Entering ${SHAREDIR}"; make --no-print-directory LIB
 	@cd $(BATLDIR); echo "Entering ${BATLDIR}" ; make --no-print-directory LIB
 	@cd $(TIMINGDIR); echo "Entering ${TIMINGDIR}" ; make --no-print-directory LIB
@@ -186,7 +188,7 @@ test_earth:
 
 test_earth_compile:
 	./Config.pl -Earth
-	./Config.pl -g=9,9,50,4
+	./Config.pl -g=9,9,50
 	make GITM
 
 test_earth_rundir:
@@ -252,7 +254,7 @@ test_mars:
 
 test_mars_compile:
 	./Config.pl -Mars
-	./Config.pl -g=1,1,90,1
+	./Config.pl -g=1,1,90
 	make GITM
 
 test_mars_rundir:
@@ -280,7 +282,7 @@ test_hime:
 
 test_hime_compile:
 	./Config.pl -Earth
-	./Config.pl -g=9,9,50,1
+	./Config.pl -g=9,9,50
 	make GITM
 
 test_hime_rundir:

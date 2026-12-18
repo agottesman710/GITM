@@ -11,6 +11,7 @@ include ../Makefile.conf
 
 OBJECTS = \
 	ModProcUA.o\
+	ModUaGridDescriptor.o\
 	UA_wrapper.o\
 	UA_extras.o
 

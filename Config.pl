@@ -39,14 +39,15 @@ our $OS;
 my $SrcMakefile     = "src/Makefile";
 
 # Grid size variables. The cells per block are set only in BATL's size file
-# (nI, nJ, nK = nAlts, nLons, nLats); src/ModSize.f90 takes them from there
-# and holds the default number of blocks per processor (nBlocksMax).
-my $NameGridFile="src/ModSize.f90";          # nBlocksMax
+# (nI, nJ, nK = nAlts, nLons, nLats); src/ModSize.f90 (a copy of
+# src/ModSize.f90.orig) takes them from there. The number of blocks per
+# processor is set at run time only (#GRIDBLOCK in UAM.in).
+my $NameGridFile="src/ModSize.f90";
 my $NameGridOrig="src/ModSize.f90.orig";
 my $NameBatlSizeFile="srcUABATL/BATL_size.f90"; # cells per block
 my $NameBatlSizeOrig="srcUABATL/BATL_size_orig.f90";
 my $GridSize;
-my ($nLon, $nLat, $nAlt, $MaxBlock);
+my ($nLon, $nLat, $nAlt);
 my $IsOldModSize = 0; # src/ModSize.f90 from before BATL_size.f90 held the size
 
 # Planet variables
@@ -57,6 +58,15 @@ my $PlanetOrig;
 my $NoFlush;
 
 &get_settings;
+
+# -g=nLon,nLat,nAlt. A fourth number (the number of blocks, set at compile
+# time before GITM used BATL) is ignored: #GRIDBLOCK in UAM.in sets it.
+if($NewGridSize =~ /^(\d+,\d+,\d+),\d+$/){
+    my $BlockSize = $1;
+    warn "$WARNING -g=$NewGridSize: the number of blocks is not set at ".
+	"compile time; use #GRIDBLOCK in UAM.in. Using -g=$BlockSize\n";
+    $NewGridSize = $BlockSize;
+}
 
 $Planet = "Earth" if $Install; # Default planet
 $NoFlush = 0;
@@ -130,10 +140,9 @@ if ($Install and not $IsCompGitm){
 if($IsOldModSize and not ($NewGridSize and $NewGridSize ne $GridSize)){
     print "Moving the block size $nLon,$nLat,$nAlt from $NameGridFile to $NameBatlSizeFile\n";
     &set_batl_size;
-    &set_max_block;
 }
 &set_batl_size unless -f $NameBatlSizeFile;
-&set_max_block unless -f $NameGridFile;
+&set_mod_size;
 
 # GITM's settings (block size), then the general ones (show_settings_ exits)
 &show_settings if $Show;
@@ -194,16 +203,6 @@ sub get_settings{
     close FILE;
     die "$ERROR could not read nI, nJ, nK from $File\n" unless length($nLat);
 
-    # Default number of blocks per processor from ModSize
-    $File = -f $NameGridFile ? $NameGridFile : $NameGridOrig;
-    open(FILE,$File) or die "$ERROR could not open $File\n";
-    while(<FILE>){
-	next if /^\s*!/; # skip commented out lines
-	$MaxBlock=$1     if /\bnBlocksMax\s*=\s*(\d+)/i;
-    }
-    close FILE;
-    die "$ERROR could not read nBlocksMax from $File\n" unless length($MaxBlock);
-
     # A ModSize.f90 written before the block size moved to BATL_size.f90
     # sets nLons, nLats and nAlts itself: those are the sizes last chosen
     # with -g, so they replace whatever BATL_size.f90 holds (see migration)
@@ -223,7 +222,7 @@ sub get_settings{
 	}
     }
 
-    $GridSize = "$nLon,$nLat,$nAlt,$MaxBlock";
+    $GridSize = "$nLon,$nLat,$nAlt";
 
     # Get the current planet
     if(-l "src/$ModPlanet"){
@@ -257,43 +256,33 @@ sub set_grid_size{
 
     $GridSize = $NewGridSize;
 
-    if($GridSize=~/^\d+,\d+,\d+,\d+$/){
-	($nLon, $nLat, $nAlt, $MaxBlock)= split(',', $GridSize);
+    if($GridSize=~/^\d+,\d+,\d+$/){
+	($nLon, $nLat, $nAlt)= split(',', $GridSize);
     }elsif($GridSize){
-	die "$ERROR -g=$GridSize should be 4 integers separated with commas\n";
-    }
-
-    if($MaxBlock and $MaxBlock !~ /^\d+$/){
-	die "$ERROR -b=$MaxBlock should be a positive integer\n";
+	die "$ERROR -g=$GridSize should be 3 integers separated with commas\n";
     }
 
     &set_batl_size;
-    &set_max_block;
 }
 
 ############################################################################
 
-sub set_max_block{
+sub set_mod_size{
 
-    # ModSize.f90 holds the default number of blocks per processor. A
-    # ModSize.f90 from before the size moved to BATL_size.f90 (it set
-    # nLons, nLats and nAlts itself) is replaced by the template.
-    my $IsCurrent = 0;
+    # src/ModSize.f90 is a copy of the template. An older one (it set the
+    # block size, or the number of blocks, at compile time) is replaced.
+    open(my $in, $NameGridOrig) or die "$ERROR could not open $NameGridOrig\n";
+    my $Orig = join('', <$in>);
+    close $in;
     if(-f $NameGridFile){
 	open(my $fh, $NameGridFile) or die "$ERROR could not open $NameGridFile\n";
-	while(<$fh>){ $IsCurrent = 1 if /^\s*use UABATL_size/i }
+	my $Current = join('', <$fh>);
 	close $fh;
+	return if $Current eq $Orig;
     }
-    print "Writing nBlocksMax=$MaxBlock into $NameGridFile\n";
-    my $File = $IsCurrent ? $NameGridFile : $NameGridOrig;
-    open(my $in, $File) or die "$ERROR could not open $File\n";
-    my @Lines = <$in>;
-    close $in;
+    print "Writing $NameGridFile from $NameGridOrig\n";
     open(my $out, ">", $NameGridFile) or die "$ERROR could not write $NameGridFile\n";
-    foreach (@Lines){
-	s/\b(nBlocksMax\s*=[^\d]*)(\d+)/$1$MaxBlock/i unless /^\s*!/;
-	print $out $_;
-    }
+    print $out $Orig;
     close $out;
 }
 
@@ -351,46 +340,6 @@ sub set_planet{
     chdir "..";
 
     &shell_command("cd srcData ; cp $Planet/UAM.in.$Planet UAM.in");
-
-    # Planet defaults only when no explicit -g was given
-    if($NewGridSize){
-          # keep the grid set by -g
-    }elsif($Planet eq 'Earth'){
-          $nLon = 8;
-          $nLat = 8;
-          $nAlt = 50;
-          $MaxBlock = 4;
-    }elsif($Planet eq 'LV-426'){
-          $nLon = 9;
-          $nLat = 9;
-          $nAlt = 100;
-          $MaxBlock = 1;
-    }elsif($Planet eq 'Mars'){
-          $nLon = 9;
-          $nLat = 9;
-          $nAlt = 120;
-          $MaxBlock = 4;
-    } elsif($Planet eq 'Titan'){
-          $nLon = 2;
-          $nLat = 2;
-          $nAlt = 100;
-          $MaxBlock = 4;
-    } elsif($Planet eq 'Venus'){
-          $nLon = 9;
-          $nLat = 9;
-          $nAlt = 50;
-          $MaxBlock = 1;
-    }
-
-    @ARGV = ($NameGridFile);
-    while(<>){
-	if(/^\s*!/){print; next} # Skip commented out lines
-	s/\b(nLons\s*=[^\d]*)(\d+)/$1$nLon/i;
-	s/\b(nLats\s*=[^\d]*)(\d+)/$1$nLat/i;
-	s/\b(nAlts\s*=[^\d]*)(\d+)/$1$nAlt/i;
-	s/\b(nBlocksMax\s*=[^\d]*)(\d+)/$1$MaxBlock/i;
-	print;
-    }
 }
 
 ############################################################################
@@ -398,7 +347,7 @@ sub set_planet{
 sub show_settings{
 
     print "Number of cells in a block: nLon=$nLon, nLat=$nLat, nAlt=$nAlt ($NameBatlSizeFile)\n";
-    print "Max. number of blocks     : MaxBlock=$MaxBlock ($NameGridFile, #GRIDBLOCK in UAM.in overrides it)\n";
+    print "Number of blocks          : set at run time (#GRIDBLOCK in UAM.in)\n";
     print "Planet=$PlanetOrig\n";
 }
 
@@ -431,9 +380,10 @@ Reconfigure GITM for Earth:
 
     Config.pl -Earth
 
-Set grid to nLon=36, nLat=36, nAlt=50 and the number of blocks to 16:
+Set the block size to nLon=36, nLat=36, nAlt=50 (the number of blocks per
+processor is set in UAM.in with #GRIDBLOCK):
 
-    Config.pl -g=36,36,50,16
+    Config.pl -g=36,36,50
 
 Show settings for UA/GITM:
 

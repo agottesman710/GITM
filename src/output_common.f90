@@ -81,7 +81,7 @@ subroutine output(dir, iBlock, iOutputType)
   character(len=7) :: cBlock
   character(len=24) :: cTime = '', cTimeSave = ''
   integer :: iiLat, iiLon, iiAlt, nGCs, cL = 0
-  integer :: iLon, iLat, iBLK, iContIdx
+  integer :: iLon, iLat, iBLK, iContIdx, iFileOrder
   logical :: IsFirstTime = .true., IsThere, DoSaveHIMEPlot, IsSatellite
   logical :: DoWrite
 
@@ -193,7 +193,14 @@ subroutine output(dir, iBlock, iOutputType)
   call set_horizontal_bcs(iBlock)
   if (.not. Is1D) call calc_efield(iBlock)
 
-  iBLK = iblock_global(iBlock)
+  ! The magnetic grid is one array: file b0001 / mpiio slot 1
+  if (containers(iContIdx)%gridKind == GRID_MAG_2D) then
+    iBLK = 1
+    iFileOrder = 1
+  else
+    iBLK = iblock_global(iBlock)
+    iFileOrder = iblock_file_order(iBlock)
+  endif
 
   call set_block_file_name(iBLK, cBlock)
 
@@ -287,7 +294,7 @@ subroutine output(dir, iBlock, iOutputType)
       call legacy_write_container(containers(iContIdx), iBlock, iTimeArray)
     elseif (associated(ActiveBackend%write_container)) then
       call ActiveBackend%write_container(containers(iContIdx), &
-                                         iblock_file_order(iBlock), iTimeArray)
+                                         iFileOrder, iTimeArray)
     endif
     call containers(iContIdx)%reset()
   endif

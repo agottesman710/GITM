@@ -8,10 +8,11 @@ module ModSizeGitm
 
   implicit none
 
-  ! Maximum number of blocks per processor. Config.pl -g sets the default;
-  ! #GRIDBLOCK or #GRIDBLOCKALL in UAM.in sets it at run time (before the
-  ! grid and the block arrays are allocated).
-  integer :: nBlocksMax = 4
+  ! Maximum number of blocks per processor, set at run time only:
+  ! #GRIDBLOCK or #GRIDBLOCKALL in UAM.in (before the grid and the block
+  ! arrays are allocated). 0 means not set: init_grid then uses the number
+  ! of root blocks per processor (a refined grid needs #GRIDBLOCK).
+  integer :: nBlocksMax = 0
 
   ! nBlocks is the highest used block index on this processor.
   ! After AMR some blocks below it may be unused: loops over blocks

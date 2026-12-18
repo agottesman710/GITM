@@ -6,7 +6,7 @@ MPI=/usr/local/bin/mpirun
 # 1D tests
 # ----------------------------------------------------
 
-./Config.pl -g=1,1,50,4
+./Config.pl -g=1,1,50
 make
 rm -rf run test_*.diff
 
@@ -44,7 +44,7 @@ ls -l test_eclipse.diff
 # 3D tests
 # ----------------------------------------------------
 
-./Config.pl -g=9,9,50,4
+./Config.pl -g=9,9,50
 make
 
 rm -rf run_3d

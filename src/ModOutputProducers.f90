@@ -1166,10 +1166,15 @@ contains
     type(OutputContainer), intent(inout) :: c
     integer :: nGC
     integer, intent(in) :: iBlock
+    real :: InvDt
 
     call c%prepare(iBlock)
     if (.not. c%this_rank_writes) return
     nGC = c%nGhostCells
+    ! Conduction and ChemicalHeatingRate are per time step: zero before the
+    ! first step (dt = 0 at the initial output)
+    InvDt = 0.0
+    if (dt > 0.0) InvDt = 1.0/dt
 
     call put_lonlat(c, iBlock, nAlts + 2*c%nGhostCells)
     call c%put('Altitude',  lla(real(Altitude_GB(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
@@ -1178,13 +1183,13 @@ contains
                     TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Conduction (K/s)', lla(&
                real(Conduction(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) * &
-                    TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) / dt, output_kind)))
+                    TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) * InvDt, output_kind)))
     call c%put('Molecular Conduction (K/s)',      lla(real(MoleConduction(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Eddy Conduction (K/s)',           lla(real(EddyCond(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Eddy Adiabatic Conduction (K/s)', lla(real(EddyCondAdia(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Chemical Heating (K/s)', lla(&
                real(ChemicalHeatingRate(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) * &
-                    TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) / dt, output_kind)))
+                    TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) * InvDt, output_kind)))
     call c%put('Joule Heating (K/s)', lla(&
                real(JouleHeating(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock) * &
                     TempUnit(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
@@ -1698,18 +1703,22 @@ contains
     type(OutputContainer), intent(inout) :: c
     integer :: nGC
     integer, intent(in) :: iBlock
+    real :: InvDt
 
     call c%prepare(iBlock)
     if (.not. c%this_rank_writes) return
     nGC = c%nGhostCells
+    ! Viscosity is per time step: zero before the first step (dt = 0)
+    InvDt = 0.0
+    if (dt > 0.0) InvDt = 1.0/dt
 
     call put_lonlat(c, iBlock, nAlts + 2*c%nGhostCells)
     call c%put('Altitude',  lla(real(Altitude_GB(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Rho',       lla(real(Rho(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iBlock), output_kind)))
     call c%put('Vn (east)',  lla(real(Velocity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iEast_, iBlock), output_kind)))
     call c%put('Vn (north)', lla(real(Velocity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iNorth_, iBlock), output_kind)))
-    call c%put('Visc_Ve_rshear', lla(real(Viscosity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iEast_, iBlock)/dt, output_kind)))
-    call c%put('Visc_Vn_rshear', lla(real(Viscosity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iNorth_, iBlock)/dt, output_kind)))
+    call c%put('Visc_Ve_rshear', lla(real(Viscosity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iEast_, iBlock)*InvDt, output_kind)))
+    call c%put('Visc_Vn_rshear', lla(real(Viscosity(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iNorth_, iBlock)*InvDt, output_kind)))
     call c%put('IonDrag_east', lla(real(IonDrag(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iEast_, iBlock), output_kind)))
     call c%put('IonDrag_north', lla(real(IonDrag(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, iNorth_, iBlock), output_kind)))
     call c%put('Horiz_Adv_Ve', lla(real(HorizAdvection(1-nGC:nAlts+nGC, 1-nGC:nLons+nGC, 1-nGC:nLats+nGC, 1, iBlock), output_kind)))

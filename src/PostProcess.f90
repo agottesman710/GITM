@@ -32,6 +32,10 @@ program PostProcess
 
   integer :: i, iVar, iBlock
 
+  ! GRID section of BATL headers
+  character(len=40) :: TypeGeometry
+  integer :: nRootLon, nRootLat, nLevel
+
   integer, allocatable :: IsHIMEBlock(:, :, :)
   integer :: iHIMEBlockStart(3), nHIMEBlocksLon, nHIMEBlocksLat, nHIMEBlocksAlt
 
@@ -89,6 +93,20 @@ program PostProcess
         read(iInputUnitH_, *) nBlocksAlt
         read(iInputUnitH_, *) nBlocksLat
         read(iInputUnitH_, *) nBlocksLon
+      endif
+
+      ! BATL grid: the block files of a refined (AMR) or cubed-sphere grid
+      ! are not a lon-lat array of equal blocks: use srcPython/pGITM.py
+      if (trim(adjustl(cLine)) == "GRID") then
+        read(iInputUnitH_, *) TypeGeometry
+        read(iInputUnitH_, *) nRootLon
+        read(iInputUnitH_, *) nRootLat
+        read(iInputUnitH_, *) nLevel
+        if (TypeGeometry /= "rlonlat" .or. nLevel > 0) then
+          write(*, *) "PostGITM: ", trim(TypeGeometry), " grid with ", nLevel, &
+            " refinement levels: use srcPython/pGITM.py"
+          stop 1
+        endif
       endif
 
       if (index(cLine, "NUMERICAL") > 0) then

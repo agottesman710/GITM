@@ -64,6 +64,7 @@ MODULES = \
 	ModGitmHorizOps.o\
 	ModGitmBatl.o\
 	ModGitmAmr.o\
+	ModIeGridCouple.o\
 	ModTides.o\
 	ModTime.o\
 	ModTimingGITM.o\

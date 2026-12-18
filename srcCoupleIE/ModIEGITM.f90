@@ -37,6 +37,12 @@ module ModIEGITM
     integer :: iEfield_ = -1
     integer :: iAurora_ = -1
 
+    ! The FTA aurora model's state, as in ext/Electrodynamics' ModIE (used by
+    ! aurora.f90). The FTA model is not available in the SWMF: never set.
+    logical :: isFtaLimit = .false.
+    real :: FtaAe = 25
+    real :: needAe = rBadValue
+
     character(len=iCharLen) :: modelDir = "none"
     character(len=iCharLen) :: northFile = "none"
     character(len=iCharLen) :: southFile = "none"

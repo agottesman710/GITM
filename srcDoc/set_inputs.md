@@ -101,7 +101,7 @@ back.
 
 If LatStart and LatEnd are set to < -90 and > 90, respectively, then
 GITM does a whole sphere. If not, it models between the two. If you want
-to do 1-D, configure with nLons=1, nLats=1 (`./Config.pl -g=1,1,50,1`), then recompile, then
+to do 1-D, configure with nLons=1, nLats=1 (`./Config.pl -g=1,1,50`), then recompile, then
 set LatStart and LonStart to the point on the Globe you want to model.
 
     #GRID
@@ -117,10 +117,13 @@ set LatStart and LonStart to the point on the Globe you want to model.
 
 Sets the maximum number of blocks each processor can hold. It sizes every
 block array, so it is read only before the grid is built (it is not part of
-the restart header, so a restart can use a different value). Without it,
-the value set by Config.pl -g (the fourth number) is used. The run needs
-nProcs*MaxBlock to be at least the number of blocks used: nBlocksLon*nBlocksLat
-before refinement, more after refinement. #GRIDBLOCKALL gives the total for
+the restart header, so a restart can use a different value). It is set
+only here, not at compile time. Without it, each processor gets enough
+blocks for the root grid (nBlocksLon*nBlocksLat, or 6*nRootPanel^2 with
+#GRIDCUBE, divided over the processors); a refined grid (#DOAMR,
+#GRIDLEVEL, #AMRREGION) needs #GRIDBLOCK or #GRIDBLOCKALL, as does a restart
+from a refined grid. The run needs nProcs*MaxBlock to be at least the number
+of blocks used: the root blocks before refinement, more after refinement. #GRIDBLOCKALL gives the total for
 all processors instead; each processor then gets 1 + (MaxBlockAll - 1)/nProcs.
 
     #GRIDBLOCK

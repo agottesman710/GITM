@@ -9,7 +9,8 @@ subroutine init_grid
   use ModPlanet
   use ModGitmBatl, only: init_gitm_batl
   use ModGitmAmr, only: DoAmr
-  use ModGitmGeometry, only: init_mod_geometry
+  use ModGitmGeometry, only: init_mod_geometry, IsLonLatGrid, nRootPanel
+  use UABATL_lib, only: nInitialAmrLevel
   use ModTime
   use ModEUV, only: init_mod_euv
   use ModSources, only: init_mod_sources
@@ -19,7 +20,29 @@ subroutine init_grid
   use ModRates, only: init_mod_rates
   implicit none
 
+  integer :: nRootBlock
+  !---------------------------------------------------------------------------
   call report("init_grid", 0)
+
+  ! The number of blocks per processor is set at run time only, by
+  ! #GRIDBLOCK or #GRIDBLOCKALL. Without them a grid that is not refined
+  ! gets the blocks of the root grid; a refined grid needs one of them
+  ! (how many blocks the refinement needs is not known in advance).
+  if (nBlocksMax < 1) then
+    if (DoAmr .or. nInitialAmrLevel > 0) call stop_gitm('init_grid: '// &
+      'grid refinement (#DOAMR, #GRIDLEVEL, #AMRREGION) needs #GRIDBLOCK '// &
+      'or #GRIDBLOCKALL (the maximum number of blocks)')
+    if (Is1D) then
+      nRootBlock = 1
+    elseif (IsLonLatGrid) then
+      nRootBlock = nBlocksLon*nBlocksLat
+    else
+      nRootBlock = 6*nRootPanel**2
+    endif
+    nBlocksMax = 1 + (nRootBlock - 1)/nProcs
+    if (iProc == 0) write(*, *) 'init_grid: no #GRIDBLOCK, blocks per '// &
+      'processor (root grid) nBlocksMax =', nBlocksMax
+  endif
 
   ! The block arrays (also the block usage and the coordinates that the grid
   ! sets) are allocated first; their size is nBlocksMax (#GRIDBLOCK)

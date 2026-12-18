@@ -18,6 +18,7 @@ module UA_wrapper
   public:: UA_run
   public:: UA_save_restart
   public:: UA_finalize
+  public:: UA_synchronize_refinement
 
   ! IE Coupler:
   public :: UA_get_info_for_ie
@@ -51,8 +52,8 @@ contains
   !============================================================================
   subroutine UA_set_param(CompInfo, TypeAction)
 
-    use ModInputs, only: cInputText
-    use ModReadParam, only: read_text, n_line_read
+    use ModInputs, only: cInputText, iLineOffsetReadParam, nLineReadParam
+    use ModReadParam, only: read_text, n_line_read, i_line_read
 
     use ModTime, ONLY: StartTime, tSimulation, CurrentTime
     use ModInputs, only: iStartTime, IsFramework, iOutputUnit_, set_defaults, &
@@ -155,111 +156,96 @@ contains
 
   subroutine UA_set_grid
 
-    ! Set the grid descriptor for UA
-    ! Since UA has a static grid the descriptor has to be set once.
-    ! There can be many couplers that attempt to set the descriptor,
-    ! so we must check IsInitialized.
-    use ModProcUA
-    use CON_Coupler
-    use CON_comp_info
-    use ModNumConst
-    use ModSizeGitm
-    use ModSphereInterface, only: iStartBLK
-    use ModInputs, only: nBlocksLat, nBlocksLon
-    use ModUtilities, ONLY: check_allocate
+    ! The grid descriptor of UA: GITM's BATL block tree (rlonlat, or the
+    ! cubed sphere with #GRIDCUBE), as BATSRUS' GM_set_grid. Called on all
+    ! processors after UA_init_session, when the grid exists. The root
+    ! decomposition is set by the root processor of UA and broadcast; the
+    ! refined blocks (#GRIDLEVEL, AMR) come from the local decomposition
+    ! (synchronize_refinement, also later by UA_synchronize_refinement).
+    ! Generalized coordinates are BATL's: radius (m), longitude (or the
+    ! panel coordinate of the cube), latitude (rad).
 
+    use CON_coupler, ONLY: done_dd_init, init_decomposition, &
+                           set_coord_system, is_proc, is_proc0, &
+                           bcast_decomposition, UA_
+    use CON_grid_storage, ONLY: synchronize_refinement
+    use UA_domain_decomposition, ONLY: UA_Domain, &
+                                       UA_get_root_decomposition, UA_update_local_decomposition
+    use UABATL_lib, ONLY: CoordMin_D, CoordMax_D, nDim
+    use ModGitmGeometry, ONLY: IsLonLatGrid
+
+    character(len=12) :: TypeGeometry
+    real :: Coord1_I(2), Coord2_I(2), Coord3_I(2)
+    logical :: DoTest, DoTestMe
     character(len=*), parameter :: NameSub = 'UA_set_grid'
-    logical :: IsInitialized = .false.
-    integer, allocatable :: iProc_A(:), iProcPE_A(:)
-
-    integer :: iError, iBlock, iBlockPE
-
-    real, allocatable :: CoLat_I(:), Lon_I(:), Alt_I(:)
-    real, allocatable :: LatPE_I(:), LonPE_I(:)
-
-    logical :: DoTest, DoTestMe, Done
-
-    !------------------------------------------------------
+    !--------------------------------------------------------------------------
     call CON_set_do_test(NameSub, DoTest, DoTestMe)
-    if (DoTest) write(*, *) NameSub, ' IsInitialized=', IsInitialized
 
-    if (IsInitialized) return
+    if (done_dd_init(UA_)) RETURN
 
-    IsInitialized = .true.
+    call init_decomposition(UA_, UA_, 3, .true.)
 
-    if (iProc >= 0) then
-      allocate(CoLat_I(nBlocksLat*nLats), &
-               Lon_I(nBlocksLon*nLons), &
-               iProc_A(nBlocksLat*nBlocksLon), &
-               LatPE_I(nBlocksLat*nBlocksLon*nLats), &
-               LonPE_I(nBlocksLat*nBlocksLon*nLons), &
-               iProcPE_A(nBlocksLat*nBlocksLon), &
-               Alt_I(-1:nAlts + 2), &
-               stat=iError)
-
-      if (iError /= 0) then
-        write(*, *) NameSub, " Error in allocating variables"
-        write(*, *) " Lat_I, Lon_I, iProc_A, LatPE_I, LonPE_I, iProcPE_A"
-        call CON_stop(NameSub//' UA_ERROR')
+    ! The values are set on the processors of UA (broadcast from its root)
+    TypeGeometry = 'rlonlat'
+    Coord1_I = 0.0; Coord2_I = 0.0; Coord3_I = 0.0
+    if (is_proc(UA_)) then
+      if (.not. IsLonLatGrid) TypeGeometry = 'cubedsphere6'
+      Coord1_I = [CoordMin_D(1), CoordMax_D(1)]
+      if (nDim > 1) then
+        Coord2_I = [CoordMin_D(2), CoordMax_D(2)]
+        Coord3_I = [CoordMin_D(3), CoordMax_D(3)]
       endif
+    endif
+    call set_coord_system(UA_, &
+                          TypeCoord='GEO', &
+                          UnitX=1.0, &
+                          TypeGeometry=TypeGeometry, &
+                          Coord1_I=Coord1_I, &
+                          Coord2_I=Coord2_I, &
+                          Coord3_I=Coord3_I)
 
-      LatPE_I = -1.0e32
-      LonPE_I = -1.0e32
-      iProcPE_A = -1
-
-      do iBlockPE = 1, nBlocks
-
-        iBlock = iStartBLK + iBlockPE
-
-        !LatPE_I((iBlock-1)*nLats+1:iBlock*nLats) = &
-        !     Latitude(1:nLats,iBlockPE)
-        !LonPE_I((iBlock-1)*nLons+1:iBlock*nLons) = &
-        !     Longitude(1:nLons,iBlockPE)
-        ! write(*,*) 'iProc: ',iProc
-        iProcPE_A(iBlock) = iProc
-
-      enddo
-
-      ! call MPI_allreduce( LatPE_I, CoLat_I, nBlocksLon*nBlocksLat*nLats, &
-      !          MPI_REAL, MPI_MAX, iComm, iError)
-      !     ! Save into colatitudes instead of latitude
-      !     CoLat_I = cHalfPi - CoLat_I
-      !
-      !     call MPI_allreduce( LonPE_I, Lon_I, nBlocksLon*nBlocksLat*nLons, &
-      !          MPI_REAL, MPI_MAX, iComm, iError)
-
-      call MPI_allreduce(iProcPE_A, iProc_A, nBlocksLon*nBlocksLat, &
-                         MPI_INTEGER, MPI_MAX, iComm, iError)
-      !     Alt_I=Altitude(:)
-    else
-      allocate(CoLat_I(1), Lon_I(1), iProc_A(1), Alt_I(1), stat=iError)
-      call check_allocate(iError, NameSub)
+    if (is_proc(UA_)) then
+      call init_decomposition(UA_Domain, UA_, 3, .true.)
+      call UA_update_local_decomposition(DoInit=.true.)
+      UA_Domain%IsLocal = .true.
     endif
 
-    if (DoTest) write(*, *) NameSub//': nCell: ', nLats, nLons, nAlts
+    if (is_proc0(UA_)) call UA_get_root_decomposition(UA_)
 
-    call set_grid_descriptor( &
-      UA_, &! component index
-      nDim=3, &! dimensionality
-      nRootBlock_D=(/nBlocksLat, nBlocksLon, 1/), &! blocks
-      nCell_D=(/nLats, nLons, nAlts/), &! size of node based grid
-      XyzMin_D=(/cHalf, cHalf, cHalf/), &! generalize coord
-      XyzMax_D=(/nLats - cHalf, nLons - cHalf, nAlts - cHalf/), &! generalize coord
-      TypeCoord='GEO', &! magnetic coordinates
-      !Coord1_I= CoLat_I,                          &! colatitudes
-      !Coord2_I= Lon_I,                            &! longitudes
-      !Coord3_I= Alt_I,                            &! radial size in meters
-      iProc_A=iProc_A, &! processor assigment
-      IsPeriodic_D=(/.false., .true., .false./))     ! periodic in longitude
+    call bcast_decomposition(UA_)
+
+    call synchronize_refinement(UA_, UA_Domain)
+
+    if (DoTestMe) write(*, *) NameSub//': TypeGeometry=', TypeGeometry
 
   end subroutine UA_set_grid
+
+  !============================================================================
+
+  subroutine UA_synchronize_refinement(iProc0, iCommUnion)
+
+    ! Bring the CON grid descriptor up to date after GITM's AMR (as
+    ! GM_synchronize_refinement). Collective on iCommUnion.
+
+    use CON_coupler, ONLY: is_proc, UA_
+    use CON_grid_storage, ONLY: synchronize_refinement
+    use UA_domain_decomposition, ONLY: UA_Domain, &
+                                       UA_update_local_decomposition
+
+    integer, intent(in) :: iProc0, iCommUnion
+    !--------------------------------------------------------------------------
+    if (is_proc(UA_)) call UA_update_local_decomposition
+
+    call synchronize_refinement(UA_, UA_Domain, iProc0, iCommUnion)
+
+  end subroutine UA_synchronize_refinement
 
   !============================================================================
 
   subroutine UA_init_session(iSession, SWMFTime)
     use ModTimeConvert, ONLY: TimeType
     use CON_physics, ONLY: get_time
-    use ModTime, ONLY: StartTime, EndTime, iTimeArray, CurrentTime
+    use ModTime, ONLY: StartTime, EndTime, iTimeArray, CurrentTime, tSimulation
 
     real, intent(in)    :: SWMFTime
     integer, intent(in) :: iSession
@@ -274,10 +260,13 @@ contains
     !-------------------------------------------------------------------------
     call CON_set_do_test(NameSub, DoTest, DoTestMe)
 
-    if (DoTestMe) write(*, *) &
+    if (DoTest) write(*, *) &
       NameSub//' called; IsFirstTime = ', IsFirstTime
 
     if (IsFirstTime) then
+
+      ! Start GITM timing
+      call start_timing('GITM')
 
       ! Set time related variables for UA
       call get_time(tStartOut=StartTime)
@@ -285,10 +274,15 @@ contains
 
       ! Get times as real numbers:
       EndTime = TimeSwmfEnd%Time  ! End time as a real.
+      ! GITM's clock: update_time does CurrentTime = StartTime + tSimulation,
+      ! so tSimulation must track the framework time too.
+      tSimulation = SWMFTime
       CurrentTime = StartTime + SWMFTime
-      call time_real_to_int(StartTime, iTimeArray) ! get time as integers
+      ! iTimeArray is the CURRENT date/time.
+      ! on a restart, StartTime is earlier and initialize_gitm does not refresh it.
+      call time_real_to_int(CurrentTime, iTimeArray) ! get time as integers
 
-      if (DoTestMe) then
+      if (DoTest) then
         write(*, *) NameSub//' Timing for UA (floating point):'
         write(*, *) NameSub//' Start time   = ', StartTime
         write(*, *) NameSub//' End time     = ', EndTime
@@ -305,9 +299,10 @@ contains
       call fix_vernal_time
 
       call initialize_gitm(CurrentTime)
-      call write_output
+      call write_output(.false.)
 
       IsFirstTime = .false.
+      call end_timing('GITM')
 
     endif
 
@@ -335,8 +330,11 @@ contains
     integer :: time_array(7)
     logical :: exist, IsDone
 
+    tSimulation = SWMFTime
     CurrentTime = StartTime + SWMFTime
     EndTime = StartTime + SWMFTimeLimit
+
+    call start_timing('GITM')
 
     if (iDebugLevel > 1) then
       call time_real_to_int(CurrentTime, time_array)
@@ -356,12 +354,14 @@ contains
 
     iStep = iStep + 1
 
-    call write_output
+    call write_output(.false.)
 
     ! Adapt the grid (#DOAMR)
     if (do_amr_now()) call gitm_amr
 
     SWMFTime = CurrentTime - StartTime
+
+    call end_timing('GITM')
 
   end subroutine UA_run
 
@@ -392,27 +392,75 @@ contains
   end subroutine UA_finalize
 
   !============================================================================
-  subroutine UA_get_info_for_ie(nVar, NameVar_V, nMagLat, nMagLon)
+  subroutine UA_get_info_for_ie(nVar, nVarSpec, nEngUA, NameVar_V, &
+                                NameVarSpec_V, nMagLat, nMagLon, EngUA)
     ! Get number and names of variables for IE to UA coupling.
     ! UA reports what variables it needs here.
     ! IE will use this info to fill buffers appropriately.
 
     use ModElectrodynamics, ONLY: MagLatRes, MagLonRes
+    use ModInputs, only: DynamoHighLatBoundary, UseDiffuseAurora, &
+                         UseMonoAurora, UseWaveAurora, UseIonAurora, UseSpectrumAurora
+    use ModSources, only: ED_N_Energies, ED_Energies
 
-    integer, intent(out) :: nVar
+    integer, intent(out) :: nVar, nVarSpec, nEngUA
     integer, intent(out), optional :: nMagLat, nMagLon
-    character(len=*), intent(out), optional :: NameVar_V(:)
+    real, intent(out), optional :: EngUA(:)
+    character(len=*), intent(out), optional :: NameVar_V(:), NameVarSpec_V(:)
 
+    integer :: i
     logical :: DoTest, DoTestMe
     character(len=*), parameter :: NameSub = 'UA_get_info_for_ie'
     !-------------------------------------------------------------------------
 
     call CON_set_do_test(NameSub, DoTest, DoTestMe)
 
-    ! Right now, only 3 variables are needed for UA-IE coupling:
-    ! potential, average energy, and energy flux.
-    nVar = 3
-    if (present(NameVar_V)) NameVar_V(1:3) = (/'pot', 'ave', 'tot'/)
+    ! Right now, nVar = pot + 2 vars for each type of aurora that is enabled
+    nVar = 1 + 2*COUNT((/UseDiffuseAurora, UseMonoAurora, UseWaveAurora, &
+                         UseIonAurora/))
+    ! When using full spectrum precipitation, no need to get diffuse precip
+    ! if mono is enabled, then multiply by nEng
+    ! nVar = 1 + 2 * nAuroraEng * COUNT((/UseMonoAurora, UseIonAurora/) + &
+    !               2 * COUNT((/UseWaveAurora/))
+    ! This isn't actually correct because you could have mono turned off and
+    ! Diffuse turned on
+    ! Also will want a separate nVar and NameVar Length???
+    i = 2
+    if (present(NameVar_V)) then
+      NameVar_V(1) = 'pot'
+      if (UseDiffuseAurora) then
+!        NameVar_V(i:i+1) = (/'DiffEeFlux', 'DiffEaveE'/)
+        NameVar_V(i:i + 1) = (/'def', 'dae'/)
+        i = i + 2
+      endif
+      if (UseMonoAurora) then
+!        NameVar_V(i:i+1) = (/'MonoeFlux', 'MonoaveE'/)
+        NameVar_V(i:i + 1) = (/'mef', 'mae'/)
+        i = i + 2
+      endif
+      if (UseWaveAurora) then
+!        NameVar_V(i:i+1) = (/'WaveeFlux', 'WaveaveE'/)
+        NameVar_V(i:i + 1) = (/'wef', 'wae'/)
+        i = i + 2
+      endif
+      if (UseIonAurora) then
+!        NameVar_V(i:i+1) = (/'DiffIeFlux', 'DiffIaveE'/)
+        NameVar_V(i:i + 1) = (/'ief', 'iae'/)
+        i = i + 2
+      endif
+    endif
+
+    nVarSpec = 0
+    if (UseSpectrumAurora) nVarSpec = 2
+    if (present(NameVarSpec_V) .and. nVarSpec > 0) &
+      NameVarSpec_V = (/'hyd', 'ele'/)
+
+    nEngUA = ED_N_Energies
+    if (present(EngUA)) then
+      if (.not. allocated(ED_Energies)) &
+        call init_energy_deposition()
+      EngUA = ED_Energies
+    endif
 
     ! If more information is needed, PARAMs should be set to configure this
     ! behavior and changes made here, e.g.,
@@ -422,7 +470,8 @@ contains
     ! Pass information on size of GITM's electrodynamic grid.
     ! Set following src/calc_electrodynamcs.f90::calc_electrodynamics
     ! Lines ~101-102 and 341-342 (approx.; see source for more details).
-    if (present(nMagLat)) nMagLat = 88.0/MagLatRes ! 1 hemi ONLY, no equator.
+    if (present(nMagLat)) nMagLat = DynamoHighLatBoundary/MagLatRes
+    ! 1 hemi ONLY, no equator.
     if (present(nMagLon)) nMagLon = 360.0/MagLonRes + 1
 
     if (DoTestMe) then
@@ -434,256 +483,233 @@ contains
 
   !============================================================================
   subroutine UA_put_from_ie(Buffer_IIV, iSizeIn, jSizeIn, nVarIn, &
-                            NameVarIn_V, iBlock)
+                            NameVarIn_V, nVarSpecIn, Buffer_IIIV, &
+                            NameVarSpecIn_V)
 
     use ModNumConst, only: cPi
     use CON_coupler, ONLY: Grid_C, IE_, ncell_id
     use ModGITM, ONLY: iProcGITM => iProc
-    use ModIE
+    use ModIEGITM
     use ModElectrodynamics, only: IEModel_
+    use ModInputs, only: UseDiffuseAurora, &
+                         UseMonoAurora, UseWaveAurora, UseIonAurora, UseSpectrumAurora
+    use ModInputs, only: iDebugLevel
+    use ModSources, only: ED_N_Energies
 
     ! This gets called for each variable- external loop over all variable names.
     ! Namevar = Pot, Ave, and Tot.
-    ! iBlock = 1:North, 2:South.
-
-    ! Variables and what they do:
-    ! EIEi_HavenLats = nLatsIE
-    ! EIEi_HavenMlt  = nMltIE
 
     implicit none
 
     integer, intent(in)           :: iSizeIn, jSizeIn, nVarIn
     real, intent(in)              :: Buffer_IIV(iSizeIn, jSizeIn, nVarIn)
     character(len=*), intent(in)  :: NameVarIn_V(nVarIn)
-    integer, intent(in)            :: iBlock
+    integer, intent(in) :: nVarSpecIn
+    real, intent(in), optional    :: Buffer_IIIV(iSizeIn, jSizeIn, ED_N_Energies, &
+                                                 nVarSpecIn)
+    character(len=*), intent(in), optional :: NameVarSpecIn_V(nVarSpecIn)
 
     logical :: IsInitialized = .false.
 
     integer :: i, j, ii, iVar, iError, nCells_D(2)
+    real, allocatable :: current_var(:, :), current_var_spec(:, :, :)
 
     logical :: DoTest, DoTestMe
     character(len=*), parameter :: NameSub = 'UA_put_from_ie'
     !--------------------------------------------------------------------------
     call CON_set_do_test(NameSub, DoTest, DoTestMe)
 
-    if (.not. IsInitialized) then
+    if (.not. IEModel_%isCoupleInitialized) then
       ! Gather information on size/shape of IE grid.
       ! Note that this is built for Ridley Serial, which stores its grid
       ! using "iSize - 1".  The +1 here compensates for that.
       nCells_D = ncell_id(IE_)
-      iSizeIeHemi = nCells_D(1) + 1 ! Number of IE colats per hemisphere
-      jSizeIeHemi = nCells_D(2) + 1 ! Number of IE mlts
-
       ! Build IE grid within UA infrastructure:
-      call EIE_InitGrid(iSizeIeHemi, jSizeIeHemi, 2, iError)
-      call EIE_FillLats(90.0 - (Grid_C(IE_)%Coord1_I)*180.0/cPi, iError)
-      call EIE_FillMltsOffset((Grid_C(IE_)%Coord2_I)*180.0/cPi, iError)
-      IsInitialized = .true.
+      call IEModel_%nIeLats(nCells_D(1)*2 + 1)
+      call IEModel_%nIeMlts(nCells_D(2) + 1)
+      call IEModel_%nIeBlks(2)
 
-      ! Initial values for coupling:
-      EIEr3_HavePotential = 0.0
-      EIEr3_HaveAveE = 0.0
-      EIEr3_HaveEFlux = 0.0
+      call IEModel_%ielats(90.0 - (Grid_C(IE_)%Coord1_I)*180.0/cPi)
+      call IEModel_%iemlts((Grid_C(IE_)%Coord2_I)*180.0/cPi)
+
+      call IEModel_%initCouple(UseDiffuseAurora, UseMonoAurora, &
+                               UseWaveAurora, UseIonAurora, UseSpectrumAurora, &
+                               ED_N_Energies)
+
     endif
+
+    allocate(current_var(IEModel_%havenMlts, IEModel_%havenLats))
 
     ! Debug: print basic coupling info:
     if ((DoTest .or. iDebugLevel > 3) .and. (iProcGITM == 0)) then
       write(*, *) NameSub//' coupling info:'
-      write(*, *) 'UA/GITM: IE grid set to nLats x nLons = ', &
-        iSizeIeHemi, jSizeIeHemi
-      write(*, '(a, 2i5)') ' UA EIE nLats, nLons = ', EIEi_HavenLats, EIEi_HavenMlts
+!      write(*, *) 'UA/GITM: IE grid set to nLats x nLons = ', &
+!        iSizeIeHemi, jSizeIeHemi
+      write(*, '(a, 2i5)') ' UA IE nLats, nLons = ', IEModel_%havenLats, &
+        IEModel_%havenMLTs
       write(*, *) 'Buffer shape information:'
-      write(*, '(a, 3i5)') ' iSizeIn, jSizeIn, nVarIn = ', iSizeIn, jSizeIn, nVarIn
+      write(*, '(a, 3i5)') ' iSizeIn, jSizeIn, nVarIn = ', iSizeIn, jSizeIn, &
+        nVarIn
       write(*, *) 'Shape of Buffer_IIV = ', shape(Buffer_IIV)
       write(*, *) 'ncell_id(IE_) = ', ncell_id(IE_)
-      write(*, *) 'iSizeIeHemi, jSizeIeHemi = ', iSizeIeHemi, jSizeIeHemi
+!      write(*, *) 'iSizeIeHemi, jSizeIeHemi = ', iSizeIeHemi, jSizeIeHemi
     endif
 
-    ! Debug statement: print max/mins of transferred variables.
-    if (DoTest .and. (iProcGITM == 0)) write(*, *) &
-      'UA WRAPPER: Max/min of received variables (iBlock=', iBlock, '):'
+    ! Put each variable where it belongs based on the name.
+    ! Currently will not work for RLM because gitm thinks that diffuse precip
+    ! is the default, while IE thinks mono precip is the default
 
-    ! Put each variable where it belongs based on the name.x
+    ! this should really be handled as a shallow copy, but I couldn't for the
+    ! life of me figure out how to actually do one of those in Fortran
     do iVar = 1, nVarIn
-      select case (NameVarIn_V(iVar))
+      current_var = Buffer_IIV(:, :, iVar)
+      if (DoTest .and. (iProcGITM == 0)) write(*, '(a, 2(e12.5,1x))') &
+        'UA '//NameVarIn_V(iVar)//" : ", &
+        maxval(current_var(:, :)), &
+        minval(current_var(:, :))
 
+      select case (NameVarIn_V(iVar))
+        ! There has got to be a better way to do this
         ! Electric Potential:
       case ('pot')
-        do i = 1, EIEi_HavenLats
-          ii = i
-          ! Flip southern hemisphere
-          if (iBlock == 2) ii = EIEi_HavenLats - i + 1
-          do j = 1, EIEi_HavenMlts
-            EIEr3_HavePotential(j, i, iBlock) = Buffer_IIV(ii, j, iVar)
-          enddo
-        enddo
-        if (DoTest .and. (iProcGITM == 0)) write(*, '(a, 2(e12.5,1x))') 'UA pot: ', &
-          maxval(EIEr3_HavePotential(:, :, iBlock)), &
-          minval(EIEr3_HavePotential(:, :, iBlock))
-
-        ! Precipitation/average energy:
-      case ('ave')
-        do i = 1, EIEi_HavenLats
-          ii = i
-          ! Flip southern hemisphere
-          if (iBlock == 2) ii = EIEi_HavenLats - i + 1
-          do j = 1, EIEi_HavenMlts
-            EIEr3_HaveAveE(j, i, iBlock) = Buffer_IIV(ii, j, iVar)
-          enddo
-        enddo
-        if (DoTest .and. (iProcGITM == 0)) write(*, '(a, 2(e12.5,1x))') 'UA ave: ', &
-          maxval(EIEr3_HaveAveE(:, :, iBlock)), &
-          minval(EIEr3_HaveAveE(:, :, iBlock))
-
-        ! Precipitation/Total energy flux:
-      case ('tot')
-        do i = 1, EIEi_HavenLats
-          ii = i
-          ! Flip southern hemisphere
-          if (iBlock == 2) ii = EIEi_HavenLats - i + 1
-          do j = 1, EIEi_HavenMlts
-            EIEr3_HaveEFlux(j, i, iBlock) = &
-              Buffer_IIV(ii, j, iVar)/(1.0e-7*100.0*100.0)
-          enddo
-        enddo
-        if (DoTest .and. (iProcGITM == 0)) write(*, '(a, 2(e12.5,1x))') 'UA tot: ', &
-          maxval(EIEr3_HaveEFlux(:, :, iBlock)), &
-          minval(EIEr3_HaveEFlux(:, :, iBlock))
-
+        IEModel_%havePotential = current_var
+        ! Diffuse Precipitation/Total energy flux:
+      case ('def')
+        IEModel_%haveDiffuseEeFlux = current_var*1000 !W/m^2 to ergs/cm^2
+        ! Diffuse Precipitation/average energy:
+      case ('dae')
+        IEModel_%haveDiffuseEaveE = current_var
+        ! Monoenergetic Precipitation/Total energy flux:
+      case ('mef')
+        IEModel_%haveMonoEeFlux = current_var*1000 !W/m^2 to ergs/cm^2
+        ! Monoenergetic Precipitation/average energy:
+      case ('mae')
+        IEModel_%haveMonoEaveE = current_var
+        ! Wave Precipitation/Total energy flux:
+      case ('wef')
+        IEModel_%haveWaveEeFlux = current_var*1000 !W/m^2 to ergs/cm^2
+        ! Wave Precipitation/average energy:
+      case ('wae')
+        IEModel_%haveWaveEaveE = current_var
+        ! Ion Precipitation/Total energy flux:
+      case ('ief')
+        IEModel_%haveDiffuseIeFlux = current_var*1000 !W/m^2 to ergs/cm^2
+        ! Ion Precipitation/average energy:
+      case ('iae')
+        IEModel_%haveDiffuseIaveE = current_var
       case default
         call CON_stop(NameSub//' invalid NameVarIn='//NameVarIn_V(iVar))
 
       end select
     enddo
 
-    ! This bypasses some internal GITM issues.
-    UAl_UseGridBasedEIE = .true.
+    if (present(Buffer_IIIV)) then
+      allocate(current_var_spec(IEModel_%havenMlts, IEModel_%havenLats, &
+                                ED_N_Energies))
+      do iVar = 1, nVarSpecIn
+        current_var_spec = Buffer_IIIV(:, :, :, iVar)
+        if (DoTest .and. (iProcGITM == 0)) write(*, '(a, 2(e12.5,1x))') &
+          'UA '//NameVarSpecIn_V(iVar)//" : ", &
+          maxval(current_var_spec), &
+          minval(current_var_spec)
+
+        ! Get nflux, convert to energy later!
+        select case (NameVarSpecIn_V(iVar))
+          ! Hydrogen nflux spectrum:
+        case ('hyd')
+          IEModel_%haveHydrNflux = current_var_spec
+          ! Electron nflux spectrum:
+        case ('ele')
+          IEModel_%haveElecNflux = current_var_spec
+        case default
+          call CON_stop(NameSub//' invalid NameVarIn='//NameVarSpecIn_V(iVar))
+        end select
+      enddo
+      deallocate(current_var_spec)
+    endif
+
+    ! Insert call here to convert w/m^2 to ergs/cm^2 (multiply by 1000)
+    deallocate(current_var)
 
   end subroutine UA_put_from_ie
 
 !============================================================================
-  subroutine UA_get_for_ie(BufferOut_IIBV, nMltIn, nLatIn, nVarIn, NameVarIn_V)
+  subroutine UA_get_for_ie(Buffer_IIV, iSizeIn, jSizeIn, nVarIn, NameVarIn_V)
 
+    ! GITM's values for IE on the IE grid (Grid_C(IE_): colatitude from the
+    ! north to the south pole x Psi, the angle from noon), as
+    ! ModIeGridCouple describes. All UA processors call it; Buffer_IIV is
+    ! complete on the root processor of UA, which sends it to IE.
+    ! Variables: 'ped', 'hal' (S), 'fac' (A/m2), 'lat' (deg), 'lon' (MLT).
+
+    use CON_coupler, ONLY: Grid_C, IE_
+    use ModInputs, ONLY: UseDynamo
+    use ModGITM, ONLY: iProcGITM => iProc
     use ModTime, ONLY: CurrentTime
+    use ModIeGridCouple, ONLY: get_values_on_ie_grid
     use ModPlotFile, ONLY: save_plot_file
+    use ModNumConst, ONLY: cRadToDeg
+    use ModTimeConvert, ONLY: time_real_to_int
 
-    ! Input variables: size of grid/number and name of requested vars
-    integer, intent(in) :: nMltIn, nLatIn, nVarIn
+    integer, intent(in) :: iSizeIn, jSizeIn, nVarIn
+    real, intent(out) :: Buffer_IIV(iSizeIn, jSizeIn, nVarIn)
     character(len=3), intent(in) :: NameVarIn_V(nVarIn)
 
-    ! Buffer for the variables on the 2D IE grid
-    real, intent(out) :: BufferOut_IIBV(nMltIn, nLatIn, 2, nVarIn) ! to fill
-
-    ! Buffers for UA variables after they are calculated:
-    real, dimension(:, :), allocatable :: UAr2_Mlts, UAr2_Lats
-    real, dimension(:, :), allocatable :: UAr2_Hal, UAr2_Ped, UAr2_Fac
-
-    integer :: UAi_nLats, UAi_nMlts, iError, iBlock, &
-               iStartN, iEndN, iStartS, iEndS, iVar
-
-    ! Debug related variables:
-    character(len=35) :: NameFile
-    character(len=3) :: NameVarSave_V(nVarIn)
-    real :: BufferPlot_VII(nVarIn, nMltIn, nLatIn)
-    integer :: time_array(7)
+    integer :: nMlt, nLat, time_array(7)
+    character(len=80) :: NameFile
     logical :: DoTest, DoTestMe
     character(len=*), parameter :: NameSub = 'UA_get_for_ie'
-    !-------------------------------------------------------------------------
+    !--------------------------------------------------------------------------
     call CON_set_do_test(NameSub, DoTest, DoTestMe)
-    ! Do we need to do this?  Uncomment or delete when we figure that out.
-    !call initialize_ie_ua_buffers(iError)
 
-    ! Calculate electrodynamics; get size of UA grid.
-    call UA_calc_electrodynamics(UAi_nMlts, UAi_nLats)
+    ! The conductances and the neutral wind current are computed by the
+    ! dynamo part of the electrodynamics only
+    if (.not. UseDynamo) call CON_stop(NameSub// &
+                                       ': UA -> IE coupling needs #DYNAMO (UseDynamo = T) in UA')
 
-    ! Ensure size of grid is same as buffer size for one hemisphere:
-    if ((nMltIn /= UAi_nMlts) .or. (2*nLatIn + 1 /= UAi_nLats)) then
-      write(*, *) NameSub//' UA electromagnetic grid does not match buffer:'
-      write(*, *) NameSub//' UA E&M grid nLon, nLats = ', UAi_nMlts, UAi_nLats
-      write(*, *) NameSub//' UA-IE coupling buffer nLon, nLats = ', nMltIn, nLatIn
-      call CON_stop(NameSub//' Array size mismatch.')
+    if (size(Grid_C(IE_)%Coord1_I) /= iSizeIn .or. &
+        size(Grid_C(IE_)%Coord2_I) /= jSizeIn) then
+      write(*, *) NameSub//': buffer size =', iSizeIn, jSizeIn, &
+        ', IE grid size =', size(Grid_C(IE_)%Coord1_I), size(Grid_C(IE_)%Coord2_I)
+      call CON_stop(NameSub//': the buffer is not the size of the IE grid')
     endif
 
-    ! Collect relevant values using native GITM functions:
-    allocate(UAr2_Fac(UAi_nMlts, UAi_nLats), &
-             UAr2_Ped(UAi_nMlts, UAi_nLats), &
-             UAr2_Hal(UAi_nMlts, UAi_nLats), &
-             UAr2_Lats(UAi_nMlts, UAi_nLats), &
-             UAr2_Mlts(UAi_nMlts, UAi_nLats), stat=iError)
+    call UA_calc_electrodynamics(nMlt, nLat)
 
-    call UA_fill_electrodynamics(UAr2_Fac, UAr2_Ped, UAr2_Hal, UAr2_Lats, UAr2_Mlts)
+    call get_values_on_ie_grid(iSizeIn, jSizeIn, Grid_C(IE_)%Coord1_I, &
+                               Grid_C(IE_)%Coord2_I, nVarIn, NameVarIn_V, Buffer_IIV)
 
-    if (DoTest) write(*, *) NameSub//' nMlts,nLats= ', UAi_nMlts, UAi_nLats
-
-    ! Set indices for northern/southern hemispheres.
-    ! UA goes from the South pole to the north pole, while IE goes
-    ! from the north pole to the south pole, so the blocks have to
-    ! be reversed, basically.  Equatorial point is skipped.
-    ! Northern hemisphere:
-    iStartN = INT(CEILING(REAL(UAi_nLats)/2)) + 1 !rounding an odd number up
-    iEndN = UAi_nLats
-    ! Southern Hemisphere:
-    iStartS = 1
-    iEndS = UAi_nLats/2
-
-    ! Only collect variables requested:
-    do iVar = 1, nVarIn
-      select case (NameVarIn_V(iVar))
-      case ('lon')
-        BufferOut_IIBV(:, :, 1, iVar) = UAr2_Mlts(:, iStartN:iEndN)
-        BufferOut_IIBV(:, :, 2, iVar) = UAr2_Mlts(:, iStartS:iEndS)
-      case ('lat')
-        BufferOut_IIBV(:, :, 1, iVar) = UAr2_Lats(:, iStartN:iEndN)
-        BufferOut_IIBV(:, :, 2, iVar) = UAr2_Lats(:, iStartS:iEndS)
-      case ('hal')
-        BufferOut_IIBV(:, :, 1, iVar) = UAr2_Hal(:, iStartN:iEndN)
-        BufferOut_IIBV(:, :, 2, iVar) = UAr2_Hal(:, iStartS:iEndS)
-      case ('ped')
-        BufferOut_IIBV(:, :, 1, iVar) = UAr2_Ped(:, iStartN:iEndN)
-        BufferOut_IIBV(:, :, 2, iVar) = UAr2_Ped(:, iStartS:iEndS)
-      case ('fac')
-        BufferOut_IIBV(:, :, 1, iVar) = UAr2_Fac(:, iStartN:iEndN)
-        BufferOut_IIBV(:, :, 2, iVar) = UAr2_Fac(:, iStartS:iEndS)
-      case default
-        call CON_stop(NameSub//' Unrecognized coupling variable: '// &
-                      NameVarIn_V(iVar))
-      end select
-
-    enddo
-
-    ! Dump contents to file in debug mode:
-    if (DoTestMe) then
-      ! Get current time; create output file name:
+    if (DoTest .and. iProcGITM == 0) then
       call time_real_to_int(CurrentTime, time_array)
-      write(NameFile, '(a,i4.3,2i2.2,"_",3i2.2,a)') &
-        'ua_ie_buffer_t', time_array(1:6), '.out'
-      write(*, *) NameSub//': Saving buffer to ', NameFile
-
-      ! Fill output array to match required ordering
-      do iVar = 1, nVarIn
-        BufferPlot_VII(iVar, :, :) = BufferOut_IIBV(:, :, 1, iVar)
-      enddo
-
-      ! Create list of var names that includes dimensions:
-      NameVarSave_V(1:2) = (/'mlt', 'lat'/)
-      NameVarSave_V(3:nVarIn) = NameVarIn_V(3:nVarIn)
-
-      ! Write file:
-      call save_plot_file('UA/data/'//NameFile, &
+      write(NameFile, '(a,i4.4,2i2.2,"_",3i2.2,a)') &
+        'UA/data/ua_ie_buffer_t', time_array(1:6), '.out'
+      write(*, *) NameSub//': saving the buffer to ', trim(NameFile)
+      call save_plot_file(NameFile, &
                           TypeFileIn='ascii', &
-                          StringHeaderIn='UA_get_for_ie BufferOut contents', &
+                          StringHeaderIn='UA_get_for_ie buffer on the IE grid', &
                           TimeIn=CurrentTime, &
-                          NameVarIn_I=NameVarSave_V, &
-                          NameUnitsIn='hours degrees Seimens Seimens', &
+                          NameVarIn='colat psi '//trim(join_names()), &
                           nDimIn=2, &
-                          Coord1In_I=BufferPlot_VII(1, :, 1), &
-                          Coord2In_I=BufferPlot_VII(2, 1, :), &
-                          VarIn_VII=BufferPlot_VII(3:nVarIn, :, :))
+                          Coord1In_I=Grid_C(IE_)%Coord1_I*cRadToDeg, &
+                          Coord2In_I=Grid_C(IE_)%Coord2_I*cRadToDeg, &
+                          VarIn_IIV=Buffer_IIV)
     endif
 
-    ! Deallocate intermediate variables:
-    deallocate(UAr2_Fac, UAr2_Ped, UAr2_Hal, UAr2_Lats, UAr2_Mlts)
+  contains
+    !==========================================================================
+    function join_names()
 
+      character(len=4*nVarIn) :: join_names
+      integer :: iVar
+      !------------------------------------------------------------------------
+      join_names = ''
+      do iVar = 1, nVarIn
+        join_names = trim(join_names)//' '//NameVarIn_V(iVar)
+      enddo
+      join_names = adjustl(join_names)
+
+    end function join_names
+    !==========================================================================
   end subroutine UA_get_for_ie
 
 !============================================================================
@@ -710,15 +736,19 @@ contains
 !============================================================================
 
   subroutine UA_get_grid_info(nDimOut, iGridOut, iDecompOut)
-    ! Not implemented in this version of GITM.
+
+    ! The grid dimensionality and index (it increases with AMR)
+
+    use UABATL_lib, ONLY: nDim
+    use ModSizeGitm, ONLY: iNewGrid
 
     integer, intent(out):: nDimOut    ! grid dimensionality
     integer, intent(out):: iGridOut   ! grid index
     integer, intent(out):: iDecompOut ! decomposition index
-
-    character(len=*), parameter :: NameSub = 'UA_get_grid_info'
-    call CON_stop(NameSub// &
-                  ': UA_ERROR: This version of GITM does not support coupling to GM.')
+    !--------------------------------------------------------------------------
+    nDimOut = nDim
+    iGridOut = iNewGrid
+    iDecompOut = iNewGrid
 
   end subroutine UA_get_grid_info
   !============================================================================
