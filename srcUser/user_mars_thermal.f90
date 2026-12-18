@@ -185,8 +185,8 @@ subroutine output_3dUser(iBlock, iOutputUnit_)
         write(iOutputUnit_) &
           Longitude(iLon, iBlock), &
           Latitude(iLat, iBlock), &
-          Altitude_GB(iLon, iLat, iAlt, iBlock), &
-          UserData3D(iLon, iLat, iAlt, 1:nVarsUser3d - 3, iBlock)
+          Altitude_GB(iAlt, iLon, iLat, iBlock), &
+          UserData3D(iAlt, iLon, iLat, 1:nVarsUser3d - 3, iBlock)
       enddo
     enddo
   enddo
@@ -207,15 +207,15 @@ subroutine output_1dUser(iBlock, iOutputUnit_)
   integer, intent(in) :: iBlock, iOutputUnit_
   integer :: iAlt, iLat, iLon, iiAlt
 
-  write(*, *) "temp: ", UserData1D(1, 1, 42, 1), Temperature(1, 1, 42, 1), TempUnit(1, 1, 42)
+  write(*, *) "temp: ", UserData1D(42, 1, 1, 1), Temperature(42, 1, 1, 1), TempUnit(42, 1, 1, iBlock)
   do iAlt = -1, nAlts + 2
     iiAlt = max(min(iAlt, nAlts), 1)
 
     write(iOutputUnit_) &
       Longitude(1, iBlock), &
       Latitude(1, iBlock), &
-      Altitude_GB(1, 1, iAlt, iBlock), &
-      UserData1D(1, 1, iiAlt, 1:nVarsUSer1d - 3)
+      Altitude_GB(iAlt, 1, 1, iBlock), &
+      UserData1D(iiAlt, 1, 1, 1:nVarsUSer1d - 3)
   enddo
 
 end subroutine output_1dUser
@@ -239,8 +239,8 @@ subroutine output_2dUser(iBlock, iOutputUnit_)
       write(iOutputUnit_) &
         Longitude(iLon, iBlock), &
         Latitude(iLat, iBlock), &
-        Altitude_GB(iLon, iLat, iAlt, iBlock), &
-        UserData2D(iLon, iLat, iAlt, 1:nVarsUser2d - 3, iBlock)
+        Altitude_GB(iAlt, iLon, iLat, iBlock), &
+        UserData2D(iAlt, iLon, iLat, 1:nVarsUser2d - 3, iBlock)
     enddo
   enddo
 

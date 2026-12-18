@@ -1,0 +1,115 @@
+BATL_amr.o:\
+	BATL_tree.o \
+	BATL_geometry.o \
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_grid.o \
+	BATL_high_order.o
+
+BATL_amr_criteria.o:\
+	BATL_tree.o \
+	BATL_region.o \
+	BATL_mpi.o \
+	BATL_geometry.o \
+	BATL_size.o \
+	BATL_grid.o
+
+BATL_geometry.o:\
+	BATL_size.o
+
+BATL_grid.o:\
+	BATL_mpi.o \
+	BATL_size.o \
+	BATL_tree.o \
+	BATL_geometry.o \
+	BATL_high_order.o \
+	BATL_interpolate_amr.o
+
+BATL_high_order.o:\
+	BATL_size.o \
+	BATL_tree.o
+
+BATL_interpolate_amr.o:\
+	BATL_mpi.o \
+	BATL_size.o \
+	BATL_tree.o \
+	BATL_geometry.o
+
+BATL_lib.o:\
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o \
+	BATL_geometry.o \
+	BATL_grid.o \
+	BATL_region.o \
+	BATL_amr.o \
+	BATL_amr_criteria.o \
+	BATL_pass_cell.o \
+	BATL_pass_face.o \
+	BATL_pass_node.o \
+	BATL_high_order.o \
+	BATL_particles.o \
+	BATL_test.o
+
+BATL_particles.o:\
+	BATL_size.o \
+	BATL_grid.o \
+	BATL_geometry.o \
+	BATL_tree.o \
+	BATL_mpi.o
+
+BATL_pass_cell.o:\
+	BATL_pass_cell_gpu_parallel.o \
+	BATL_test.o \
+	BATL_geometry.o \
+	BATL_high_order.o \
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o \
+	BATL_grid.o
+
+BATL_pass_cell_gpu_parallel.o:\
+	BATL_test.o \
+	BATL_geometry.o \
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o \
+	BATL_grid.o
+
+BATL_pass_face.o:\
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o \
+	BATL_geometry.o \
+	BATL_grid.o
+
+BATL_pass_face_field.o:\
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o
+
+BATL_pass_node.o:\
+	BATL_geometry.o \
+	BATL_size.o \
+	BATL_mpi.o \
+	BATL_tree.o \
+	BATL_grid.o
+
+BATL_region.o:\
+	BATL_mpi.o \
+	BATL_size.o \
+	BATL_test.o \
+	BATL_geometry.o \
+	BATL_grid.o
+
+BATL_test.o:\
+	BATL_mpi.o \
+	BATL_size.o \
+	BATL_grid.o \
+	BATL_tree.o
+
+BATL_tree.o:\
+	BATL_size.o \
+	BATL_geometry.o \
+	BATL_mpi.o
+

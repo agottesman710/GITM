@@ -70,10 +70,10 @@ subroutine calc_radcooling(iBlock)
 !  Coders: M. Lopez-Valverde (2001)
 !          S. W. Bougher (2004-MTGCM15, 2007-Mars GITM)
 !  Inputs: from MarsGITM  (Pressure, Temperature, VMRCO2, VMRO, VMRN2CO)
-!          all on MarsGITM grid (nLons,nLats,nAlts)
+!          all on MarsGITM grid (nAlts,nLons,nLats)
 !  Inputs: from init_radcool (pnbr, ef1, ef2, co2vmr,o2pvmr,n2covmr)
 !          all on np=68 1-D NLTE code grid
-!  Output: COOLTOT (K/sec) and RadCoolingRate(1:nLons,1:nLats,1:nAlts,iBlock)
+!  Output: COOLTOT (K/sec) and RadCoolingRate(1:nAlts,1:nLons,1:nLats,iBlock)
 !  =======================================================================
 !
 !     subroutine nltecool(nlayer,player,tlayer,dt)
@@ -175,35 +175,35 @@ subroutine calc_radcooling(iBlock)
   !  -----------------------------------------------------------------
   ! Internal fields recast from MarsGITM
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts) :: &
+  real, dimension(1:nAlts, 1:nLons, 1:nLats) :: &
     T, P, vmrco2, vmro, vmrn2co, cooltot, mnd
 
   !     Mars GITM real temperature (on its grid)  ----------------------
 
-  T(1:nLons, 1:nLats, 1:nAlts) = &
-    Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)
+  T(1:nAlts, 1:nLons, 1:nLats) = &
+    Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   !     Mars GITM pressure in pascals  (on its grid) -------------------
 
-  P(1:nLons, 1:nLats, 1:nAlts) = &
-    Pressure(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  P(1:nAlts, 1:nLons, 1:nLats) = &
+    Pressure(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   !    Volume Mixing Ratio Calculations
 
-  mnd(1:nLons, 1:nLats, 1:nAlts) = &
-    NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock) + 1.0
+  mnd(1:nAlts, 1:nLons, 1:nLats) = &
+    NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock) + 1.0
 
-  vmro(1:nLons, 1:nLats, 1:nAlts) = &
-    NdensityS(1:nLons, 1:nLats, 1:nAlts, iO_, iBlock)/ &
-    mnd(1:nLons, 1:nLats, 1:nAlts)
-  vmrn2co(1:nLons, 1:nLats, 1:nAlts) = &
-    (NdensityS(1:nLons, 1:nLats, 1:nAlts, iCO_, iBlock) &
-     + NdensityS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock))/ &
-    mnd(1:nLons, 1:nLats, 1:nAlts)
-  vmrco2(1:nLons, 1:nLats, 1:nAlts) = &
-    NdensityS(1:nLons, 1:nLats, 1:nAlts, iCO2_, iBlock) &
-    /mnd(1:nLons, 1:nLats, 1:nAlts)
+  vmro(1:nAlts, 1:nLons, 1:nLats) = &
+    NdensityS(1:nAlts, 1:nLons, 1:nLats, iO_, iBlock)/ &
+    mnd(1:nAlts, 1:nLons, 1:nLats)
+  vmrn2co(1:nAlts, 1:nLons, 1:nLats) = &
+    (NdensityS(1:nAlts, 1:nLons, 1:nLats, iCO_, iBlock) &
+     + NdensityS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock))/ &
+    mnd(1:nAlts, 1:nLons, 1:nLats)
+  vmrco2(1:nAlts, 1:nLons, 1:nLats) = &
+    NdensityS(1:nAlts, 1:nLons, 1:nLats, iCO2_, iBlock) &
+    /mnd(1:nAlts, 1:nLons, 1:nLats)
 
   !  -----------------------------------------------------------------
   !
@@ -215,7 +215,7 @@ subroutine calc_radcooling(iBlock)
   enddo
 
   ! ****  Initialize to zero
-  cooltot(1:nLons, 1:nLats, 1:nAlts) = 0.0
+  cooltot(1:nAlts, 1:nLons, 1:nLats) = 0.0
 
   !-------------------------------------------------------------
 
@@ -226,11 +226,11 @@ subroutine calc_radcooling(iBlock)
 
       ! *****  populate 1-D arrays(nlayer) for calc_radcooling from MarsGITM
       do iAlt = 1, nlayer
-        player(iAlt) = P(iLon, iLat, iAlt)
-        tlayer(iAlt) = T(iLon, iLat, iAlt)
-        co2(iAlt) = vmrco2(iLon, iLat, iAlt)
-        o3p(iAlt) = vmro(iLon, iLat, iAlt)
-        n2co(iAlt) = vmrn2co(iLon, iLat, iAlt)
+        player(iAlt) = P(iAlt, iLon, iLat)
+        tlayer(iAlt) = T(iAlt, iLon, iLat)
+        co2(iAlt) = vmrco2(iAlt, iLon, iLat)
+        o3p(iAlt) = vmro(iAlt, iLon, iLat)
+        n2co(iAlt) = vmrn2co(iAlt, iLon, iLat)
       enddo
 
       !        interpolate escape functions (only) to nlayer grid
@@ -245,7 +245,7 @@ subroutine calc_radcooling(iBlock)
         if (player(i) .gt. 3.5 .or. player(i) .lt. 4.0e-6) then
 
           hr(i) = 0.0
-          cooltot(iLon, iLat, i) = 0.0
+          cooltot(i, iLon, iLat) = 0.0
 
         else
 
@@ -309,7 +309,7 @@ subroutine calc_radcooling(iBlock)
           hr2 = -hplanck*vlight*nu2*ae2*pl2
           hr(i) = hr1 + hr2
           !        Cooling Rate (K/sec units)
-          cooltot(iLon, iLat, i) = 0.1*hr(i)*tlayer(i)/(4.4*player(i))
+          cooltot(i, iLon, iLat) = 0.1*hr(i)*tlayer(i)/(4.4*player(i))
 
         endif
       enddo  !-------- END OF MAIN ALTITUDE LOOP
@@ -319,8 +319,8 @@ subroutine calc_radcooling(iBlock)
 
   !-------------------------------------------------------------
 
-  RadCoolingRate(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    -cooltot(1:nLons, 1:nLats, 1:nAlts)
+  RadCoolingRate(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    -cooltot(1:nAlts, 1:nLons, 1:nLats)
 
   !-------------------------------------------------------------
 

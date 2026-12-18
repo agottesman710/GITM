@@ -217,10 +217,10 @@ subroutine calc_planet_sources(iBlock)
 
   integer :: iAlt, iError, iDir, iLat, iLon
 
-  real :: tmp2(nLons, nLats, nAlts)
-  real :: tmp3(nLons, nLats, nAlts)
-  real :: Omega(nLons, nLats, nAlts)
-  real :: CO2Cooling(nLons, nLats, nAlts)
+  real :: tmp2(nAlts, nLons, nLats)
+  real :: tmp3(nAlts, nLons, nLats)
+  real :: Omega(nAlts, nLons, nLats)
+  real :: CO2Cooling(nAlts, nLons, nLats)
 
   LowAtmosRadRate = 0.0
 
@@ -243,19 +243,19 @@ subroutine calc_planet_sources(iBlock)
     call calc_radcooling(iBlock)
   endif
 
-  RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    RadCoolingRate(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    (cp(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-     rho(1:nLons, 1:nLats, 1:nAlts, iBlock))
+  RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    RadCoolingRate(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    (cp(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+     rho(1:nAlts, 1:nLons, 1:nLats, iBlock))
 
-  RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)
+  RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
 ! call calc_saturn_tides(iBlock)
   TideADep(:, :, :, :, iBlock) = 0.0
   TideAIndp(:, :, :, :, iBlock) = 0.0
-!  RadCooling(1:nLons,1:nLats,1:nAlts,iBlock) = &
+!  RadCooling(1:nAlts,1:nLons,1:nLats,iBlock) = &
 !    0.001
 
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
@@ -441,22 +441,22 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
   integer :: iAlt, iLat, iLon
 
   KappaEddyDiffusion = 0.
-  do iAlt = -1, nAlts + 2
-    do iLat = 1, nLats
-      do iLon = 1, nLons
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      do iAlt = -1, nAlts + 2
 
-        KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = &
+        KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = &
           EddyDiffusionCoef* &
-          sqrt(NDensity(iLon, iLat, 1, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))
+          sqrt(NDensity(1, iLon, iLat, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))
 
-!           if (pressure(iLon,iLat,iAlt,iBlock) >EddyDiffusionPressure0) then
-!              KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) = EddyDiffusionCoef
+!           if (pressure(iAlt,iLon,iLat,iBlock) >EddyDiffusionPressure0) then
+!              KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) = EddyDiffusionCoef
 !
-!           else if (pressure(iLon,iLat,iAlt,iBlock) > &
+!           else if (pressure(iAlt,iLon,iLat,iBlock) > &
 !                EddyDiffusionPressure1) then
 !
-!              KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) = EddyDiffusionCoef * &
-!                   (pressure(iLon,iLat,iAlt,iBlock) - &
+!              KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) = EddyDiffusionCoef * &
+!                   (pressure(iAlt,iLon,iLat,iBlock) - &
 !                   EddyDiffusionPressure1)/&
 !                   (EddyDiffusionPressure0 - EddyDiffusionPressure1)
 !
@@ -656,18 +656,18 @@ subroutine calc_radcooling(iBlock)
   HEAT1 = 0.0D0
   HEAT4 = 0.0D0
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
       T(-1:nAlts + 2) = &
-        Temperature(iLon, iLat, -1:nAlts + 2, iBlock)*TempUnit(iLon, iLat, -1:nAlts + 2)
+        Temperature(-1:nAlts + 2, iLon, iLat, iBlock)*TempUnit(-1:nAlts + 2, iLon, iLat, iBlock)
 
       NHCN(-1:nAlts + 2) = &
-        NDensityS(iLon, iLat, -1:nAlts + 2, iHCN_, iBlock)*1.0e-06
+        NDensityS(-1:nAlts + 2, iLon, iLat, iHCN_, iBlock)*1.0e-06
 
       HCNTopsideScaleHeight = &
         -1.0*(T(nAlts + 2)*Boltzmanns_Constant/ &
-              (Mass(iHCN_)*Gravity_GB(iLon, iLat, nAlts + 2, iBlock)))
+              (Mass(iHCN_)*Gravity_GB(nAlts + 2, iLon, iLat, iBlock)))
 
 ! ------------------------------------------------------------------------
 ! INTERPOLATING INTENSITY DATA TO TEMPERATURE GRID -----------------------
@@ -700,18 +700,18 @@ subroutine calc_radcooling(iBlock)
         do iLine = 1, NLINES
 
           VJM(iLine, iAlt) = freqhz(iLine)        ! Lines in Hz
-          ZM(iLine, iAlt) = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0   ! m -> km
+          ZM(iLine, iAlt) = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0   ! m -> km
           TM(iLine, iAlt) = T(iAlt)       ! Temp in  K
-          NHCNM(iLine, iAlt) = NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)*1.0E-06  ! m^-3 -> cm^-3
+          NHCNM(iLine, iAlt) = NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)*1.0E-06  ! m^-3 -> cm^-3
 
 ! These provide the Alpha_L in cm^-1 (we call this GammaNew)
           GammaNew(iLine, iAlt) = &
             ALPHAL0(iLine)* &
-            (1.0 - NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))* &
-            (Pressure(iLon, iLat, iAlt, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine) + &
+            (1.0 - NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))* &
+            (Pressure(iAlt, iLon, iLat, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine) + &
             ALPHAS0(iLine)* &
-            (NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))* &
-            (Pressure(iLon, iLat, iAlt, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine)
+            (NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))* &
+            (Pressure(iAlt, iLon, iLat, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine)
 
 !! AlphaL is the Half-width of the Lorentz profile (pressure-broadening) in Hz
           ALPHAL(iLine, iAlt) = &
@@ -916,18 +916,18 @@ subroutine calc_radcooling(iBlock)
         SMHEAT4(-1:nAlts + 2)* &
         NHCN(-1:nAlts + 2)*1.0E+06      ! J/(m^3 s)
 
-      RadCoolingRate(iLon, iLat, 1:nAlts, iBlock) = &
+      RadCoolingRate(1:nAlts, iLon, iLat, iBlock) = &
         COOL(1:nAlts) - &
         HEAT1(1:nAlts) - &
         HEAT4(1:nAlts)
 
-      HCNCoolRatio(iLon, iLat, 1:nAlts, iBlock) = &
-        RadCoolingRate(iLon, iLat, 1:nAlts, iBlock)/COOL(1:nAlts)
+      HCNCoolRatio(1:nAlts, iLon, iLat, iBlock) = &
+        RadCoolingRate(1:nAlts, iLon, iLat, iBlock)/COOL(1:nAlts)
 
-!   real , Dimension(1:nLons,1:nLats,1:nAlts,nBlocksMax) :: HCNCoolRatio
+!   real , Dimension(1:nAlts,1:nLons,1:nLats,nBlocksMax) :: HCNCoolRatio
 
-    enddo  ! End Outer Latitude-Loop
-  enddo  ! End Outer Longitude-Loop
+    enddo  ! End Outer Longitude-Loop
+  enddo  ! End Outer Latitude-Loop
 
   call end_timing("calc_radcooling")
 
@@ -1735,27 +1735,27 @@ subroutine calc_saturn_tides(iBlock)
   !This Grav Scalar occurs so frequently, we just calculate it once and use it below
   GravScalar = GravConstant*Mass_Saturn/(a_titan**3.0)
 
-  do iAlt = -1, nAlts + 2
-    do iLat = -1, nLats + 2
-      do iLon = -1, nLons + 2
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
+      do iAlt = -1, nAlts + 2
         ! ----------------
         ! Time-Independent Component of the Tides
         ! This would be the only component if Titan were in a perfectly
         ! Circular Orbit
         ! ----------------
-        TideAIndp(iLon, iLat, iAlt, iUp_, iBlock) = GravScalar* &
-                                                    RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideAIndp(iAlt, iLon, iLat, iUp_, iBlock) = GravScalar* &
+                                                    RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                     (3.0*cos(Latitude(iLat, iBlock))*cos(Latitude(iLat, iBlock))* &
                                                      cos(Longitude(iLon, iBlock))*cos(Longitude(iLon, iBlock)) - &
                                                      1.0)
 
-        TideAIndp(iLon, iLat, iAlt, iNorth_, iBlock) = -1.0*GravScalar* &
-                                                       RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideAIndp(iAlt, iLon, iLat, iNorth_, iBlock) = -1.0*GravScalar* &
+                                                       RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                        (3.0*cos(Latitude(iLat, iBlock))*sin(Latitude(iLat, iBlock))* &
                                                         cos(Longitude(iLon, iBlock))*cos(Longitude(iLon, iBlock)))
 
-        TideAIndp(iLon, iLat, iAlt, iEast_, iBlock) = -1.0*GravScalar* &
-                                                      RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideAIndp(iAlt, iLon, iLat, iEast_, iBlock) = -1.0*GravScalar* &
+                                                      RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                       (3.0*cos(Latitude(iLat, iBlock))* &
                                                        cos(Longitude(iLon, iBlock))*sin(Longitude(iLon, iBlock)))
 
@@ -1764,20 +1764,20 @@ subroutine calc_saturn_tides(iBlock)
         ! We assume that we start at Periapsis at t = 0.0
         ! By JPL Ephemeris, this occurs on Jan, 04, 2007, 1500 hours
         ! The Local Time at Longitude 0 is roughly midnight
-        TideADep(iLon, iLat, iAlt, iUp_, iBlock) = GravScalar* &
-                                                   RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iUp_, iBlock) = GravScalar* &
+                                                   RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                    (3.0*cos(Latitude(iLat, iBlock))*cos(Latitude(iLat, iBlock))* &
                                                     cos(Longitude(iLon, iBlock))*cos(Longitude(iLon, iBlock)) - &
                                                     1.0)*(3.0*e_titan*cos(OmegaBodyInput*tSimulation))
 
-        TideADep(iLon, iLat, iAlt, iNorth_, iBlock) = -1.0*GravScalar* &
-                                                      RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iNorth_, iBlock) = -1.0*GravScalar* &
+                                                      RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                       (3.0*cos(Latitude(iLat, iBlock))*sin(Latitude(iLat, iBlock))* &
                                                        cos(Longitude(iLon, iBlock))*cos(Longitude(iLon, iBlock)))* &
                                                       (3.0*e_titan*cos(OmegaBodyInput*tSimulation))
 !
-        TideADep(iLon, iLat, iAlt, iEast_, iBlock) = -1.0*GravScalar* &
-                                                     RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iEast_, iBlock) = -1.0*GravScalar* &
+                                                     RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
                                                      (3.0*cos(Latitude(iLat, iBlock))* &
                                                       cos(Longitude(iLon, iBlock))*sin(Longitude(iLon, iBlock)))* &
                                                      (3.0*e_titan*cos(OmegaBodyInput*tSimulation))
@@ -1785,27 +1785,27 @@ subroutine calc_saturn_tides(iBlock)
 !             ! Add the Librational Tide to the Time-dependent part.
 !             ! This is due to the motion of Saturn in longitude about the Longitude
 !             ! of zero.
-        TideADep(iLon, iLat, iAlt, iUp_, iBlock) = &
-          TideADep(iLon, iLat, iAlt, iUp_, iBlock) + 1.0*GravScalar* &
-          RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iUp_, iBlock) = &
+          TideADep(iAlt, iLon, iLat, iUp_, iBlock) + 1.0*GravScalar* &
+          RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
           (6.0*e_titan*cos(Latitude(iLat, iBlock))*cos(Latitude(iLat, iBlock))* &
            sin(2.0*Longitude(iLon, iBlock)))*sin(OmegaBodyInput*tSimulation)
 !
-        TideADep(iLon, iLat, iAlt, iNorth_, iBlock) = &
-          TideADep(iLon, iLat, iAlt, iNorth_, iBlock) - 1.0*GravScalar* &
-          RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iNorth_, iBlock) = &
+          TideADep(iAlt, iLon, iLat, iNorth_, iBlock) - 1.0*GravScalar* &
+          RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
           (6.0*e_titan*cos(Latitude(iLat, iBlock))*sin(Latitude(iLat, iBlock))* &
            sin(2.0*Longitude(iLon, iBlock)))*sin(OmegaBodyInput*tSimulation)
 !
-        TideADep(iLon, iLat, iAlt, iEast_, iBlock) = &
-          TideADep(iLon, iLat, iAlt, iEast_, iBlock) + 1.0*GravScalar* &
-          RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
+        TideADep(iAlt, iLon, iLat, iEast_, iBlock) = &
+          TideADep(iAlt, iLon, iLat, iEast_, iBlock) + 1.0*GravScalar* &
+          RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
           (6.0*e_titan*cos(Latitude(iLat, iBlock))*cos(2.0*Longitude(iLon, iBlock)))* &
           sin(OmegaBodyInput*tSimulation)
 
-      enddo !iLon = -1, nLons+2
-    enddo !iLat = -1, nLats+2
-  enddo !iAlt = -1, nAlts+2
+      enddo !iAlt = -1, nAlts+2
+    enddo !iLon = -1, nLons+2
+  enddo !iLat = -1, nLats+2
 
   ! Remove the tides for now
   TideADep = 0.0
@@ -1954,14 +1954,14 @@ subroutine calc_cooltospace(iBlock)
 
   call start_timing("calc_radcooling")
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
       T(-1:nAlts + 2) = &
-        Temperature(iLon, iLat, -1:nAlts + 2, iBlock)*TempUnit(iLon, iLat, -1:nAlts + 2)
+        Temperature(-1:nAlts + 2, iLon, iLat, iBlock)*TempUnit(-1:nAlts + 2, iLon, iLat, iBlock)
 
       NHCN(-1:nAlts + 2) = &
-        NDensityS(iLon, iLat, -1:nAlts + 2, iHCN_, iBlock)*1.0e-06
+        NDensityS(-1:nAlts + 2, iLon, iLat, iHCN_, iBlock)*1.0e-06
 
 ! ------------------------------------------------------------------------
 ! INTERPOLATING INTENSITY DATA TO TEMPERATURE GRID -----------------------
@@ -1994,18 +1994,18 @@ subroutine calc_cooltospace(iBlock)
         do iLine = 1, NLINES
 
           VJM(iLine, iAlt) = freqhz(iLine)        ! Lines in Hz
-          ZM(iLine, iAlt) = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0   ! m -> km
+          ZM(iLine, iAlt) = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0   ! m -> km
           TM(iLine, iAlt) = T(iAlt)       ! Temp in  K
-          NHCNM(iLine, iAlt) = NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)*1.0E-06  ! m^-3 -> cm^-3
+          NHCNM(iLine, iAlt) = NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)*1.0E-06  ! m^-3 -> cm^-3
 
 ! These provide the Alpha_L in cm^-1 (we call this GammaNew)
           GammaNew(iLine, iAlt) = &
             ALPHAL0(iLine)* &
-            (1.0 - NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))* &
-            (Pressure(iLon, iLat, iAlt, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine) + &
+            (1.0 - NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))* &
+            (Pressure(iAlt, iLon, iLat, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine) + &
             ALPHAS0(iLine)* &
-            (NDensityS(iLon, iLat, iAlt, iHCN_, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))* &
-            (Pressure(iLon, iLat, iAlt, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine)
+            (NDensityS(iAlt, iLon, iLat, iHCN_, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))* &
+            (Pressure(iAlt, iLon, iLat, iBlock)/(101325.00))*(298.0/T(iAlt))**ALPHALExp(iLine)
 
 !! AlphaL is the Half-width of the Lorentz profile (pressure-broadening) in Hz
           ALPHAL(iLine, iAlt) = &
@@ -2150,11 +2150,11 @@ subroutine calc_cooltospace(iBlock)
         SMCOOL(-1:nAlts + 2)* &
         NHCN(-1:nAlts + 2)*1.0e+06   ! J/(m^3 s)
 
-      RadCoolingRate(iLon, iLat, 1:nAlts, iBlock) = &
-        COOL(1:nAlts)*HCNCoolRatio(iLon, iLat, 1:nAlts, iBlock)
+      RadCoolingRate(1:nAlts, iLon, iLat, iBlock) = &
+        COOL(1:nAlts)*HCNCoolRatio(1:nAlts, iLon, iLat, iBlock)
 
-    enddo ! iLat
-  enddo ! iLon
+    enddo ! iLon
+  enddo ! iLat
 
 end subroutine !calc_cooltospace(iBlock)
 

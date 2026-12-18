@@ -160,9 +160,9 @@ subroutine set_vertical_bcs(LogRho, LogNS, Vel_GD, Temp, LogINS, iVel, VertVel)
   endif
 
   if (UseHmeTides .or. UseFileTides) then
-    Vel_GD(-1:0, iEast_) = TidesEast(iLon1D, iLat1D, 1:2, iBlock1D)
-    Vel_GD(-1:0, iNorth_) = TidesNorth(iLon1D, iLat1D, 1:2, iBlock1D)
-    Temp(-1:0) = TidesTemp(iLon1D, iLat1D, 1:2, iBlock1D) + Temp(-1:0)
+    Vel_GD(-1:0, iEast_) = TidesEast(1:2, iLon1D, iLat1D, iBlock1D)
+    Vel_GD(-1:0, iNorth_) = TidesNorth(1:2, iLon1D, iLat1D, iBlock1D)
+    Temp(-1:0) = TidesTemp(1:2, iLon1D, iLat1D, iBlock1D) + Temp(-1:0)
 
     ! HME provides the ratio of the mass density, make a simple
     ! assumption that we can simply multiply each species independently:
@@ -176,7 +176,7 @@ subroutine set_vertical_bcs(LogRho, LogNS, Vel_GD, Temp, LogINS, iVel, VertVel)
     ! perturb the MSIS density.
     NS(0, 1:nSpecies) = &
       NS(0, 1:nSpecies)* &
-      TidesRhoRat(iLon1D, iLat1D, 2, iBlock1D)
+      TidesRhoRat(2, iLon1D, iLat1D, iBlock1D)
     LogNS(0, 1:nSpecies) = alog(NS(0, 1:nSpecies))
 
   endif

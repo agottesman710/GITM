@@ -8,6 +8,8 @@ subroutine set_horizontal_bcs(iBlock)
   use ModInputs, only: LatStart, LatEnd, LonStart, LonEnd, GitmBCsDir, UseGitmBCs
   use ModReadGitm3d
   use ModGITM
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB, is_domain_edge, &
+                             iMinJ_, iMaxJ_, iMinK_, iMaxK_
   use ModTime, only: CurrentTime
 
   implicit none
@@ -56,29 +58,25 @@ subroutine set_horizontal_bcs(iBlock)
     nPoints = 0
 
     ! Western Boundary
-    if (LonStart /= LonEnd .and. &
-        minval(Longitude(:, iBlock)) < LonStart) then
+    if (is_domain_edge(iBlock, iMinJ_)) then
       nPoints = nPoints + (nAlts + 4)*(nLats + 4)*2
       IsWestBC = .true.
     endif
 
     ! Eastern Boundary
-    if (LonStart /= LonEnd .and. &
-        maxval(Longitude(:, iBlock)) > LonEnd) then
+    if (is_domain_edge(iBlock, iMaxJ_)) then
       nPoints = nPoints + (nAlts + 4)*(nLats + 4)*2
       IsEastBC = .true.
     endif
 
     ! South Boundary
-    if (LatStart > -pi/2.0 .and. &
-        minval(Latitude(:, iBlock)) < LatStart) then
+    if (is_domain_edge(iBlock, iMinK_)) then
       nPoints = nPoints + (nAlts + 4)*(nLons + 4)*2
       IsSouthBC = .true.
     endif
 
     ! North Boundary
-    if (LatStart > -pi/2.0 .and. &
-        maxval(Latitude(:, iBlocK)) > LatEnd) then
+    if (is_domain_edge(iBlock, iMaxK_)) then
       nPoints = nPoints + (nAlts + 4)*(nLons + 4)*2
       IsNorthBC = .true.
     endif
@@ -96,9 +94,9 @@ subroutine set_horizontal_bcs(iBlock)
       do iLon = 0, -1, -1
         do iLat = -1, nLats + 2
           do iAlt = -1, nAlts + 2
-            lonsBCs(iPoint) = longitude(iLon, iBlock)
-            latsBCs(iPoint) = latitude(iLat, iBlock)
-            altsBCs(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
+            lonsBCs(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+            latsBCs(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+            altsBCs(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
             iPoint = iPoint + 1
           enddo
         enddo
@@ -109,9 +107,9 @@ subroutine set_horizontal_bcs(iBlock)
       do iLon = nLons + 1, nLons + 2
         do iLat = -1, nLats + 2
           do iAlt = -1, nAlts + 2
-            lonsBCs(iPoint) = longitude(iLon, iBlock)
-            latsBCs(iPoint) = latitude(iLat, iBlock)
-            altsBCs(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
+            lonsBCs(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+            latsBCs(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+            altsBCs(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
             iPoint = iPoint + 1
           enddo
         enddo
@@ -122,9 +120,9 @@ subroutine set_horizontal_bcs(iBlock)
       do iLon = -1, nLons + 2
         do iLat = 0, -1, -1
           do iAlt = -1, nAlts + 2
-            lonsBCs(iPoint) = longitude(iLon, iBlock)
-            latsBCs(iPoint) = latitude(iLat, iBlock)
-            altsBCs(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
+            lonsBCs(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+            latsBCs(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+            altsBCs(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
             iPoint = iPoint + 1
           enddo
         enddo
@@ -135,9 +133,9 @@ subroutine set_horizontal_bcs(iBlock)
       do iLon = -1, nLons + 2
         do iLat = nLats + 1, nLats + 2
           do iAlt = -1, nAlts + 2
-            lonsBCs(iPoint) = longitude(iLon, iBlock)
-            latsBCs(iPoint) = latitude(iLat, iBlock)
-            altsBCs(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
+            lonsBCs(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+            latsBCs(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+            altsBCs(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
             iPoint = iPoint + 1
           enddo
         enddo
@@ -219,218 +217,206 @@ subroutine set_horizontal_bcs(iBlock)
 
     ! Western Boundary
 
-    if (LonStart /= LonEnd .and. &
-        minval(Longitude(:, iBlock)) < LonStart) then
+    if (is_domain_edge(iBlock, iMinJ_)) then
 
-      do iAlt = -1, nAlts + 2
-        do iLon = 0, -1, -1
+      do iLon = 0, -1, -1
 
-          do iSpecies = 1, nSpecies
-            VerticalVelocity(iLon, :, iAlt, iSpecies, iBlock) = &
-              VerticalVelocity(iLon + 1, :, iAlt, iSpecies, iBlock)
-            nDensityS(iLon, :, iAlt, iSpecies, iBlock) = &
-              nDensityS(iLon + 1, :, iAlt, iSpecies, iBlock)
-          enddo
-
-          Rho(iLon, :, iAlt, iBlock) = &
-            Rho(iLon + 1, :, iAlt, iBlock)
-          Temperature(iLon, :, iAlt, iBlock) = &
-            Temperature(iLon + 1, :, iAlt, iBlock)
-          iTemperature(iLon, :, iAlt, iBlock) = &
-            iTemperature(iLon + 1, :, iAlt, iBlock)
-          eTemperature(iLon, :, iAlt, iBlock) = &
-            eTemperature(iLon + 1, :, iAlt, iBlock)
-
-          do iIon = 1, nIons
-            IDensityS(iLon, :, iAlt, iIon, iBlock) = &
-              IDensityS(iLon + 1, :, iAlt, iIon, iBlock)
-          enddo
-
-          Velocity(iLon, :, iAlt, iNorth_, iBlock) = &
-            Velocity(iLon + 1, :, iAlt, iNorth_, iBlock)
-          Velocity(iLon, :, iAlt, iEast_, iBlock) = &
-            Velocity(iLon + 1, :, iAlt, iEast_, iBlock)
-          Velocity(iLon, :, iAlt, iUp_, iBlock) = &
-            Velocity(iLon + 1, :, iAlt, iUp_, iBlock)
-
-          iVelocity(iLon, :, iAlt, iNorth_, iBlock) = &
-            iVelocity(iLon + 1, :, iAlt, iNorth_, iBlock)
-          iVelocity(iLon, :, iAlt, iEast_, iBlock) = &
-            iVelocity(iLon + 1, :, iAlt, iEast_, iBlock)
-          iVelocity(iLon, :, iAlt, iUp_, iBlock) = &
-            iVelocity(iLon + 1, :, iAlt, iUp_, iBlock)
-
+        do iSpecies = 1, nSpecies
+          VerticalVelocity(:, iLon, :, iSpecies, iBlock) = &
+            VerticalVelocity(:, iLon + 1, :, iSpecies, iBlock)
+          nDensityS(:, iLon, :, iSpecies, iBlock) = &
+            nDensityS(:, iLon + 1, :, iSpecies, iBlock)
         enddo
+
+        Rho(:, iLon, :, iBlock) = &
+          Rho(:, iLon + 1, :, iBlock)
+        Temperature(:, iLon, :, iBlock) = &
+          Temperature(:, iLon + 1, :, iBlock)
+        iTemperature(:, iLon, :, iBlock) = &
+          iTemperature(:, iLon + 1, :, iBlock)
+        eTemperature(:, iLon, :, iBlock) = &
+          eTemperature(:, iLon + 1, :, iBlock)
+
+        do iIon = 1, nIons
+          IDensityS(:, iLon, :, iIon, iBlock) = &
+            IDensityS(:, iLon + 1, :, iIon, iBlock)
+        enddo
+
+        Velocity(:, iLon, :, iNorth_, iBlock) = &
+          Velocity(:, iLon + 1, :, iNorth_, iBlock)
+        Velocity(:, iLon, :, iEast_, iBlock) = &
+          Velocity(:, iLon + 1, :, iEast_, iBlock)
+        Velocity(:, iLon, :, iUp_, iBlock) = &
+          Velocity(:, iLon + 1, :, iUp_, iBlock)
+
+        iVelocity(:, iLon, :, iNorth_, iBlock) = &
+          iVelocity(:, iLon + 1, :, iNorth_, iBlock)
+        iVelocity(:, iLon, :, iEast_, iBlock) = &
+          iVelocity(:, iLon + 1, :, iEast_, iBlock)
+        iVelocity(:, iLon, :, iUp_, iBlock) = &
+          iVelocity(:, iLon + 1, :, iUp_, iBlock)
+
       enddo
     endif
 
-    if (LonStart /= LonEnd .and. &
-        maxval(Longitude(:, iBlock)) > LonEnd) then
+    if (is_domain_edge(iBlock, iMaxJ_)) then
 
-      do iAlt = -1, nAlts + 2
-        do iLon = nLons + 1, nLons + 2
+      do iLon = nLons + 1, nLons + 2
 
-          do iSpecies = 1, nSpecies
-            VerticalVelocity(iLon, :, iAlt, iSpecies, iBlock) = &
-              VerticalVelocity(iLon - 1, :, iAlt, iSpecies, iBlock)
-            nDensityS(iLon, :, iAlt, iSpecies, iBlock) = &
-              nDensityS(iLon - 1, :, iAlt, iSpecies, iBlock)
-!              nDensityS(iLon,:,iAlt,iSpecies,iBlock) = &
-!                   2*nDensityS(iLon-1,:,iAlt,iSpecies,iBlock) - &
-!                   nDensityS(iLon-2,:,iAlt,iSpecies,iBlock)
-          enddo
-
-          Rho(iLon, :, iAlt, iBlock) = &
-            Rho(iLon - 1, :, iAlt, iBlock)
-          Temperature(iLon, :, iAlt, iBlock) = &
-            Temperature(iLon - 1, :, iAlt, iBlock)
-          iTemperature(iLon, :, iAlt, iBlock) = &
-            iTemperature(iLon - 1, :, iAlt, iBlock)
-          eTemperature(iLon, :, iAlt, iBlock) = &
-            eTemperature(iLon - 1, :, iAlt, iBlock)
-
-!           Rho(iLon, :,iAlt,iBlock) = &
-!                2*Rho(iLon-1,:,iAlt,iBlock) - &
-!                Rho(iLon-2,:,iAlt,iBlock)
-!           Temperature( iLon,:,iAlt,iBlock)= &
-!                2*Temperature(iLon-1,:,iAlt,iBlock) - &
-!                Temperature(iLon-2,:,iAlt,iBlock)
-!           iTemperature(iLon,:,iAlt,iBlock) = &
-!                2*iTemperature(iLon-1,:,iAlt,iBlock) - &
-!                iTemperature(iLon-2,:,iAlt,iBlock)
-!           eTemperature(iLon,:,iAlt,iBlock) = &
-!                2*eTemperature(iLon-1,:,iAlt,iBlock) - &
-!                eTemperature(iLon-2,:,iAlt,iBlock)
-
-          do iIon = 1, nIons
-            IDensityS(iLon, :, iAlt, iIon, iBlock) = &
-              IDensityS(iLon - 1, :, iAlt, iIon, iBlock)
-!              IDensityS(iLon,:,iAlt,iIon,iBlock) = &
-!                   2*IDensityS(iLon-1,:,iAlt,iIon,iBlock) - &
-!                   IDensityS(iLon-2,:,iAlt,iIon,iBlock)
-          enddo
-
-          Velocity(iLon, :, iAlt, iNorth_, iBlock) = &
-            Velocity(iLon - 1, :, iAlt, iNorth_, iBlock)
-          Velocity(iLon, :, iAlt, iEast_, iBlock) = &
-            Velocity(iLon - 1, :, iAlt, iEast_, iBlock)
-          Velocity(iLon, :, iAlt, iUp_, iBlock) = &
-            Velocity(iLon - 1, :, iAlt, iUp_, iBlock)
-
-          iVelocity(iLon, :, iAlt, iNorth_, iBlock) = &
-            iVelocity(iLon - 1, :, iAlt, iNorth_, iBlock)
-          iVelocity(iLon, :, iAlt, iEast_, iBlock) = &
-            iVelocity(iLon - 1, :, iAlt, iEast_, iBlock)
-          iVelocity(iLon, :, iAlt, iUp_, iBlock) = &
-            iVelocity(iLon - 1, :, iAlt, iUp_, iBlock)
-
+        do iSpecies = 1, nSpecies
+          VerticalVelocity(:, iLon, :, iSpecies, iBlock) = &
+            VerticalVelocity(:, iLon - 1, :, iSpecies, iBlock)
+          nDensityS(:, iLon, :, iSpecies, iBlock) = &
+            nDensityS(:, iLon - 1, :, iSpecies, iBlock)
+!              nDensityS(:,iLon,:,iSpecies,iBlock) = &
+!                   2*nDensityS(:,iLon-1,:,iSpecies,iBlock) - &
+!                   nDensityS(:,iLon-2,:,iSpecies,iBlock)
         enddo
+
+        Rho(:, iLon, :, iBlock) = &
+          Rho(:, iLon - 1, :, iBlock)
+        Temperature(:, iLon, :, iBlock) = &
+          Temperature(:, iLon - 1, :, iBlock)
+        iTemperature(:, iLon, :, iBlock) = &
+          iTemperature(:, iLon - 1, :, iBlock)
+        eTemperature(:, iLon, :, iBlock) = &
+          eTemperature(:, iLon - 1, :, iBlock)
+
+!           Rho(:,iLon,:,iBlock) = &
+!                2*Rho(:,iLon-1,:,iBlock) - &
+!                Rho(:,iLon-2,:,iBlock)
+!           Temperature(:,iLon,:,iBlock)= &
+!                2*Temperature(:,iLon-1,:,iBlock) - &
+!                Temperature(:,iLon-2,:,iBlock)
+!           iTemperature(:,iLon,:,iBlock) = &
+!                2*iTemperature(:,iLon-1,:,iBlock) - &
+!                iTemperature(:,iLon-2,:,iBlock)
+!           eTemperature(:,iLon,:,iBlock) = &
+!                2*eTemperature(:,iLon-1,:,iBlock) - &
+!                eTemperature(:,iLon-2,:,iBlock)
+
+        do iIon = 1, nIons
+          IDensityS(:, iLon, :, iIon, iBlock) = &
+            IDensityS(:, iLon - 1, :, iIon, iBlock)
+!              IDensityS(:,iLon,:,iIon,iBlock) = &
+!                   2*IDensityS(:,iLon-1,:,iIon,iBlock) - &
+!                   IDensityS(:,iLon-2,:,iIon,iBlock)
+        enddo
+
+        Velocity(:, iLon, :, iNorth_, iBlock) = &
+          Velocity(:, iLon - 1, :, iNorth_, iBlock)
+        Velocity(:, iLon, :, iEast_, iBlock) = &
+          Velocity(:, iLon - 1, :, iEast_, iBlock)
+        Velocity(:, iLon, :, iUp_, iBlock) = &
+          Velocity(:, iLon - 1, :, iUp_, iBlock)
+
+        iVelocity(:, iLon, :, iNorth_, iBlock) = &
+          iVelocity(:, iLon - 1, :, iNorth_, iBlock)
+        iVelocity(:, iLon, :, iEast_, iBlock) = &
+          iVelocity(:, iLon - 1, :, iEast_, iBlock)
+        iVelocity(:, iLon, :, iUp_, iBlock) = &
+          iVelocity(:, iLon - 1, :, iUp_, iBlock)
+
       enddo
     endif
 
     ! Southern Boundary
 
-    if (LatStart > -pi/2.0 .and. &
-        minval(Latitude(:, iBlock)) < LatStart) then
+    if (is_domain_edge(iBlock, iMinK_)) then
 
-      do iAlt = -1, nAlts + 2
-        do iLat = 0, -1, -1
+      do iLat = 0, -1, -1
 
-          do iSpecies = 1, nSpecies
-            VerticalVelocity(:, iLat, iAlt, iSpecies, iBlock) = &
-              VerticalVelocity(:, iLat + 1, iAlt, iSpecies, iBlock)
-            nDensityS(:, iLat, iAlt, iSpecies, iBlock) = &
-              nDensityS(:, iLat + 1, iAlt, iSpecies, iBlock)
-!              nDensityS(:,iLat,iAlt,iSpecies,iBlock) = &
-!                   2*nDensityS(:,iLat+1,iAlt,iSpecies,iBlock)- &
-!                   nDensityS(:,iLat+2,iAlt,iSpecies,iBlock)
-          enddo
-
-          Rho(:, iLat, iAlt, iBlock) = &
-            Rho(:, iLat + 1, iAlt, iBlock)
-          Temperature(:, iLat, iAlt, iBlock) = &
-            Temperature(:, iLat + 1, iAlt, iBlock)
-!           Rho(:, iLat,iAlt,iBlock) = &
-!                2*Rho(:,iLat+1,iAlt,iBlock) - &
-!                Rho(:,iLat+2,iAlt,iBlock)
-!           Temperature( :, iLat,iAlt,iBlock)= &
-!                2*Temperature(:,iLat+1,iAlt,iBlock)- &
-!                Temperature(:,iLat+2,iAlt,iBlock)
-          iTemperature(:, iLat, iAlt, iBlock) = iTemperature(:, iLat + 1, iAlt, iBlock)
-          eTemperature(:, iLat, iAlt, iBlock) = eTemperature(:, iLat + 1, iAlt, iBlock)
-
-          do iIon = 1, nIons
-            IDensityS(:, iLat, iAlt, iIon, iBlock) = &
-              IDensityS(:, iLat + 1, iAlt, iIon, iBlock)
-          enddo
-
-          Velocity(:, iLat, iAlt, iNorth_, iBlock) = &
-            Velocity(:, iLat + 1, iAlt, iNorth_, iBlock)
-          Velocity(:, iLat, iAlt, iEast_, iBlock) = &
-            Velocity(:, iLat + 1, iAlt, iEast_, iBlock)
-          Velocity(:, iLat, iAlt, iUp_, iBlock) = &
-            Velocity(:, iLat + 1, iAlt, iUp_, iBlock)
-
-          iVelocity(:, iLat, iAlt, iNorth_, iBlock) = &
-            iVelocity(:, iLat + 1, iAlt, iNorth_, iBlock)
-          iVelocity(:, iLat, iAlt, iEast_, iBlock) = &
-            iVelocity(:, iLat + 1, iAlt, iEast_, iBlock)
-          iVelocity(:, iLat, iAlt, iUp_, iBlock) = &
-            iVelocity(:, iLat + 1, iAlt, iUp_, iBlock)
-
+        do iSpecies = 1, nSpecies
+          VerticalVelocity(:, :, iLat, iSpecies, iBlock) = &
+            VerticalVelocity(:, :, iLat + 1, iSpecies, iBlock)
+          nDensityS(:, :, iLat, iSpecies, iBlock) = &
+            nDensityS(:, :, iLat + 1, iSpecies, iBlock)
+!              nDensityS(:,:,iLat,iSpecies,iBlock) = &
+!                   2*nDensityS(:,:,iLat+1,iSpecies,iBlock)- &
+!                   nDensityS(:,:,iLat+2,iSpecies,iBlock)
         enddo
+
+        Rho(:, :, iLat, iBlock) = &
+          Rho(:, :, iLat + 1, iBlock)
+        Temperature(:, :, iLat, iBlock) = &
+          Temperature(:, :, iLat + 1, iBlock)
+!           Rho(:, :,iLat,iBlock) = &
+!                2*Rho(:,:,iLat+1,iBlock) - &
+!                Rho(:,:,iLat+2,iBlock)
+!           Temperature(:,:,iLat,iBlock)= &
+!                2*Temperature(:,:,iLat+1,iBlock)- &
+!                Temperature(:,:,iLat+2,iBlock)
+        iTemperature(:, :, iLat, iBlock) = iTemperature(:, :, iLat + 1, iBlock)
+        eTemperature(:, :, iLat, iBlock) = eTemperature(:, :, iLat + 1, iBlock)
+
+        do iIon = 1, nIons
+          IDensityS(:, :, iLat, iIon, iBlock) = &
+            IDensityS(:, :, iLat + 1, iIon, iBlock)
+        enddo
+
+        Velocity(:, :, iLat, iNorth_, iBlock) = &
+          Velocity(:, :, iLat + 1, iNorth_, iBlock)
+        Velocity(:, :, iLat, iEast_, iBlock) = &
+          Velocity(:, :, iLat + 1, iEast_, iBlock)
+        Velocity(:, :, iLat, iUp_, iBlock) = &
+          Velocity(:, :, iLat + 1, iUp_, iBlock)
+
+        iVelocity(:, :, iLat, iNorth_, iBlock) = &
+          iVelocity(:, :, iLat + 1, iNorth_, iBlock)
+        iVelocity(:, :, iLat, iEast_, iBlock) = &
+          iVelocity(:, :, iLat + 1, iEast_, iBlock)
+        iVelocity(:, :, iLat, iUp_, iBlock) = &
+          iVelocity(:, :, iLat + 1, iUp_, iBlock)
+
       enddo
     endif
 
-    if (LatEnd < pi/2.0 .and. &
-        maxval(Latitude(:, iBlocK)) > LatEnd) then
+    if (is_domain_edge(iBlock, iMaxK_)) then
 
-      do iAlt = -1, nAlts + 2
-        do iLat = nLats + 1, nLats + 2
+      do iLat = nLats + 1, nLats + 2
 
-          do iSpecies = 1, nSpecies
-            VerticalVelocity(:, iLat, iAlt, iSpecies, iBlock) = &
-              VerticalVelocity(:, iLat - 1, iAlt, iSpecies, iBlock)
-            nDensityS(:, iLat, iAlt, iSpecies, iBlock) = &
-              nDensityS(:, iLat - 1, iAlt, iSpecies, iBlock)
-!              nDensityS(:,iLat,iAlt,iSpecies,iBlock) = &
-!                   2*nDensityS(:,iLat-1,iAlt,iSpecies,iBlock) - &
-!                   nDensityS(:,iLat-2,iAlt,iSpecies,iBlock)
-          enddo
-
-          Rho(:, iLat, iAlt, iBlock) = &
-            Rho(:, iLat - 1, iAlt, iBlock)
-          Temperature(:, iLat, iAlt, iBlock) = &
-            Temperature(:, iLat - 1, iAlt, iBlock)
-!           Rho(:, iLat,iAlt,iBlock) = &
-!                2*Rho(:,iLat-1,iAlt,iBlock) - &
-!                Rho(:,iLat-2,iAlt,iBlock)
-!           Temperature( :, iLat,iAlt,iBlock)= &
-!                2*Temperature(:,iLat-1,iAlt,iBlock) - &
-!                Temperature(:,iLat-2,iAlt,iBlock)
-          iTemperature(:, iLat, iAlt, iBlock) = iTemperature(:, iLat - 1, iAlt, iBlock)
-          eTemperature(:, iLat, iAlt, iBlock) = eTemperature(:, iLat - 1, iAlt, iBlock)
-
-          do iIon = 1, nIons
-            IDensityS(:, iLat, iAlt, iIon, iBlock) = &
-              IDensityS(:, iLat - 1, iAlt, iIon, iBlock)
-          enddo
-
-          Velocity(:, iLat, iAlt, iNorth_, iBlock) = &
-            Velocity(:, iLat - 1, iAlt, iNorth_, iBlock)
-          Velocity(:, iLat, iAlt, iEast_, iBlock) = &
-            Velocity(:, iLat - 1, iAlt, iEast_, iBlock)
-          Velocity(:, iLat, iAlt, iUp_, iBlock) = &
-            Velocity(:, iLat - 1, iAlt, iUp_, iBlock)
-
-          iVelocity(:, iLat, iAlt, iNorth_, iBlock) = &
-            iVelocity(:, iLat - 1, iAlt, iNorth_, iBlock)
-          iVelocity(:, iLat, iAlt, iEast_, iBlock) = &
-            iVelocity(:, iLat - 1, iAlt, iEast_, iBlock)
-          iVelocity(:, iLat, iAlt, iUp_, iBlock) = &
-            iVelocity(:, iLat - 1, iAlt, iUp_, iBlock)
-
+        do iSpecies = 1, nSpecies
+          VerticalVelocity(:, :, iLat, iSpecies, iBlock) = &
+            VerticalVelocity(:, :, iLat - 1, iSpecies, iBlock)
+          nDensityS(:, :, iLat, iSpecies, iBlock) = &
+            nDensityS(:, :, iLat - 1, iSpecies, iBlock)
+!              nDensityS(:,:,iLat,iSpecies,iBlock) = &
+!                   2*nDensityS(:,:,iLat-1,iSpecies,iBlock) - &
+!                   nDensityS(:,:,iLat-2,iSpecies,iBlock)
         enddo
+
+        Rho(:, :, iLat, iBlock) = &
+          Rho(:, :, iLat - 1, iBlock)
+        Temperature(:, :, iLat, iBlock) = &
+          Temperature(:, :, iLat - 1, iBlock)
+!           Rho(:, :,iLat,iBlock) = &
+!                2*Rho(:,:,iLat-1,iBlock) - &
+!                Rho(:,:,iLat-2,iBlock)
+!           Temperature(:,:,iLat,iBlock)= &
+!                2*Temperature(:,:,iLat-1,iBlock) - &
+!                Temperature(:,:,iLat-2,iBlock)
+        iTemperature(:, :, iLat, iBlock) = iTemperature(:, :, iLat - 1, iBlock)
+        eTemperature(:, :, iLat, iBlock) = eTemperature(:, :, iLat - 1, iBlock)
+
+        do iIon = 1, nIons
+          IDensityS(:, :, iLat, iIon, iBlock) = &
+            IDensityS(:, :, iLat - 1, iIon, iBlock)
+        enddo
+
+        Velocity(:, :, iLat, iNorth_, iBlock) = &
+          Velocity(:, :, iLat - 1, iNorth_, iBlock)
+        Velocity(:, :, iLat, iEast_, iBlock) = &
+          Velocity(:, :, iLat - 1, iEast_, iBlock)
+        Velocity(:, :, iLat, iUp_, iBlock) = &
+          Velocity(:, :, iLat - 1, iUp_, iBlock)
+
+        iVelocity(:, :, iLat, iNorth_, iBlock) = &
+          iVelocity(:, :, iLat - 1, iNorth_, iBlock)
+        iVelocity(:, :, iLat, iEast_, iBlock) = &
+          iVelocity(:, :, iLat - 1, iEast_, iBlock)
+        iVelocity(:, :, iLat, iUp_, iBlock) = &
+          iVelocity(:, :, iLat - 1, iUp_, iBlock)
+
       enddo
     endif
 
@@ -449,44 +435,44 @@ subroutine set_horizontal_bcs_1point(iLon, iLat, iAlt, iBlock, iPoint)
   integer, intent(in) :: iLon, iLat, iAlt, iBlock, iPoint
   integer :: iDir, iSpecies
 
-  Rho(iLon, iLat, iAlt, iBlock) = GitmFileData(iPoint, iRho_)
+  Rho(iAlt, iLon, iLat, iBlock) = GitmFileData(iPoint, iRho_)
 
   ! Densities:
   do iSpecies = 1, nSpeciesTotal
-    NDensityS(iLon, iLat, iAlt, iSpecies, iBlock) = &
+    NDensityS(iAlt, iLon, iLat, iSpecies, iBlock) = &
       GitmFileData(iPoint, iSpecies + iNeutralStart_ - 1)
   enddo
   do iSpecies = 1, nIons
-    IDensityS(iLon, iLat, iAlt, iSpecies, iBlock) = &
+    IDensityS(iAlt, iLon, iLat, iSpecies, iBlock) = &
       GitmFileData(iPoint, iSpecies + iIonStart_ - 1)
   enddo
 
   ! Need to calculate tempunit to get normalized temperature
-  MeanMajorMass(iLon, iLat, iAlt) = 0.0
+  MeanMajorMass(iAlt, iLon, iLat, iBlock) = 0.0
   do iSpecies = 1, nSpeciesTotal
-    MeanMajorMass(iLon, iLat, iAlt) = &
-      MeanMajorMass(iLon, iLat, iAlt) + &
-      Mass(iSpecies)*NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)/ &
-      sum(NDensityS(iLon, iLat, iAlt, :, iBlock))
+    MeanMajorMass(iAlt, iLon, iLat, iBlock) = &
+      MeanMajorMass(iAlt, iLon, iLat, iBlock) + &
+      Mass(iSpecies)*NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)/ &
+      sum(NDensityS(iAlt, iLon, iLat, :, iBlock))
   enddo
-  TempUnit(iLon, iLat, iAlt) = MeanMajorMass(iLon, iLat, iAlt)/Boltzmanns_Constant
+  TempUnit(iAlt, iLon, iLat, iBlock) = MeanMajorMass(iAlt, iLon, iLat, iBlock)/Boltzmanns_Constant
 
   ! Temperatures:
-  Temperature(iLon, iLat, iAlt, iBlock) = &
-    GitmFileData(iPoint, iTn_)/TempUnit(iLon, iLat, iAlt)
-  eTemperature(iLon, iLat, iAlt, iBlock) = GitmFileData(iPoint, iTe_)
-  iTemperature(iLon, iLat, iAlt, iBlock) = GitmFileData(iPoint, iTe_ + 1)
+  Temperature(iAlt, iLon, iLat, iBlock) = &
+    GitmFileData(iPoint, iTn_)/TempUnit(iAlt, iLon, iLat, iBlock)
+  eTemperature(iAlt, iLon, iLat, iBlock) = GitmFileData(iPoint, iTe_)
+  iTemperature(iAlt, iLon, iLat, iBlock) = GitmFileData(iPoint, iTe_ + 1)
 
   ! Velocities:
   do iDir = 1, 3
-    Velocity(iLon, iLat, iAlt, iDir, iBlock) = &
+    Velocity(iAlt, iLon, iLat, iDir, iBlock) = &
       GitmFileData(iPoint, iVn_ + iDir - 1)
-    iVelocity(iLon, iLat, iAlt, iDir, iBlock) = &
+    iVelocity(iAlt, iLon, iLat, iDir, iBlock) = &
       GitmFileData(iPoint, iVi_ + iDir - 1)
   enddo
   ! Vertical Velocities:
   do iSpecies = 1, nSpecies
-    VerticalVelocity(iLon, iLat, iAlt, iSpecies, iBlock) = &
+    VerticalVelocity(iAlt, iLon, iLat, iSpecies, iBlock) = &
       GitmFileData(iPoint, iVn_ + 3 + iSpecies - 1)
   enddo
 

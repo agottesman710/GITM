@@ -7,104 +7,40 @@ subroutine init_grid
   use ModInputs
   use ModConstants
   use ModPlanet
-  use ModSphereInterface
+  use ModGitmBatl, only: init_gitm_batl
+  use ModGitmAmr, only: DoAmr
+  use ModGitmGeometry, only: init_mod_geometry
   use ModTime
   use ModEUV, only: init_mod_euv
   use ModSources, only: init_mod_sources
+  use ModElectrodynamics, only: init_mod_electrodynamics
+  use ModUserGITM, only: init_mod_user
+  use ModTides, only: init_mod_tides
+  use ModRates, only: init_mod_rates
   implicit none
-
-  type(UAM_ITER) :: r_iter
-
-  integer :: iBlock
-
-  logical :: IsOk, IsDone, DoTouchSouth, DoTouchNorth
-  real :: range, lon0, dlFull, dlPart
-  integer :: iPoint(-1:nLons + 2)
 
   call report("init_grid", 0)
 
-  if (.not. Is1D) then
-
-    if (IsFullSphere) then
-      call UAM_module_setup(iCommGITM, &
-                            nLons, nLats, nAlts, &
-                            nBlocksLon, nBlocksLat, &
-                            -pi/2.0, pi/2.0, &
-                            .true., .true., &
-                            0.0, 0.0, 0.0, &
-                            RBody + AltMin, 5000.0, &
-                            ok=IsOk)
-    else
-
-      DoTouchNorth = .false.
-      DoTouchSouth = .false.
-
-      if (LatEnd >= pi/2) then
-        LatEnd = pi/2
-        DoTouchNorth = .true.
-      endif
-      if (LatStart <= -pi/2) then
-        LatStart = -pi/2
-        DoTouchSouth = .true.
-      endif
-
-      call UAM_module_setup(iCommGITM, &
-                            nLons, nLats, nAlts, &
-                            nBlocksLon, nBlocksLat, &
-                            LatStart, LatEnd, &
-                            DoTouchSouth, DoTouchNorth, &
-                            0.0, 0.0, 0.0, &
-                            RBody + AltMin, 5000.0, &
-                            ok=IsOk)
-    endif
-
-    if (.not. IsOk) then
-      if (iProc == 0) then
-        write(*, *) "--> nBlocksLon, nBlocksLat : ", nBlocksLon, nBlocksLat
-        write(*, *) "--> Therefore need nProcs = ", nBlocksLon*nBlocksLat
-        write(*, *) "--> nProcs = ", nProcs
-      endif
-      call stop_gitm("Error in trying to create grid.")
-    endif
-
-    call UAM_XFER_create(ok=IsOk)
-    if (.not. IsOk) then
-      call UAM_write_error()
-      call stop_gitm("Error with UAM_XFER_create")
-    endif
-
-    call UAM_ITER_create(r_iter)
-    call UAM_ITER_reset(r_iter, iBlock, IsDone)
-
-    nBlocks = 0
-    do while (.not. IsDone)
-      nBlocks = nBlocks + 1
-      call UAM_ITER_next(r_iter, iBlock, IsDone)
-    enddo
-
-    if (LonStart /= LonEnd) then
-
-      ! If we want to do just a small part of the globe in
-      ! longitude, then we can overwrite the longitude variable
-
-      do iBlock = 1, nBlocks
-        range = LonEnd - LonStart
-        dlFull = Longitude(2, iBlock) - Longitude(1, iBlock)
-        dlPart = dlFull/(2*pi)*range
-        iPoint = int((Longitude(:, iBlock) + 3*dlFull/2)/dlFull + 0.5) - 1
-        Longitude(:, iBlock) = LonStart + iPoint*dlPart + dlPart/2.0
-      enddo
-
-    endif
-
-  else
-    nBlocks = 1
-    Latitude = LatStart
-    Longitude = LonStart
-  endif
-
+  ! The block arrays (also the block usage and the coordinates that the grid
+  ! sets) are allocated first; their size is nBlocksMax (#GRIDBLOCK)
   call init_mod_gitm
+  call init_mod_geometry
+
+  ! Refined blocks have uniform latitude cells, so a stretched grid
+  ! (#STRETCH / #NEWSTRETCH) cannot be adapted dynamically (#DOAMR).
+  if (DoAmr .and. (StretchingPercentage > 0.0 .or. NewStretchedGrid)) &
+    call stop_gitm('init_grid: #STRETCH cannot be used with #DOAMR (dynamic AMR)')
+
+  ! The grid (also the 1D column: one BATL block)
+  call init_gitm_batl
+
+  ! Allocate all module-level grid arrays (Stage A: every grid array is
+  ! (alt, lon, lat, ..., iBlock) and sized with nBlocksMax).
   call init_mod_euv
   call init_mod_sources
+  call init_mod_electrodynamics
+  call init_mod_user
+  call init_mod_tides
+  call init_mod_rates
 
 end subroutine init_grid

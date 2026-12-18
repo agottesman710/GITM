@@ -481,13 +481,6 @@ subroutine advance_vertical_1stage_ausm(DtIn, LogRho, LogNS, Vel_GD, Temp, NewLo
   integer :: nFilter, iFilter
   real :: LowFilter
 
-! Parameters Used for the Sponge
-! This Sponge is useful to dampen out spurious modes
-! oscillating between the bottom and top of the model.
-
-  integer :: nAltsSponge = 12
-  real :: kSP, NuSP, AmpSP
-
   ! JMB:  Adding Eddy Diffusion Variables here
   ! Note:  These are used in the calc_neutral_friction
   !--------------------------------------------------------------------------
@@ -782,9 +775,6 @@ subroutine advance_vertical_1stage_ausm(DtIn, LogRho, LogNS, Vel_GD, Temp, NewLo
                              AUSMTotalEnergyFluxes, AUSMMomentumFluxes, RadialDistance_C, &
                              SubtractHydrostatic)
 
-  AmpSP = (1.0/(10.0*DtIn))
-  kSP = nAltsSponge + 1
-
   do iAlt = 1, nAlts
     NewLogRho(iAlt) = NewLogRho(iAlt) - DtIn* &
                       (DivVel(iAlt) + Vel_GD(iAlt, iUp_)*GradLogRho(iAlt)) &
@@ -827,17 +817,6 @@ subroutine advance_vertical_1stage_ausm(DtIn, LogRho, LogNS, Vel_GD, Temp, NewLo
                     NewNS(iAlt, iSpecies)
     enddo
   enddo
-
-  if (iAlt >= (nAlts - nAltsSponge)) then
-    NuSP = AmpSP*(1.0 - cos(pi*(kSP - (nAlts - iAlt))/kSP))
-  else
-    NuSP = 0.0
-  endif
-
-  if (UseDamping) then
-    VertTau(iAlt) = &
-      15 - (1 - exp(-1.0*altitude_G(ialt)/1000.0/40.0))*5.0
-  endif
 
   do iAlt = 1, nAlts
     do iSpecies = 1, nSpecies

@@ -355,56 +355,56 @@ module ModPlanet
   real, Dimension(-1:nAlts + 2) :: InOP_Heating
   real, Dimension(-1:nAlts + 2) :: InHP_Heating
   real, Dimension(-1:nAlts + 2) :: InPickup_Heating
-  real, Dimension(1:nLons, 1:nLats, -1:nAlts + 2, nBlocksMax) :: OP_Heating3D
-  real, Dimension(1:nLons, 1:nLats, -1:nAlts + 2, nBlocksMax) :: HP_Heating3D
-  real, Dimension(1:nLons, 1:nLats, -1:nAlts + 2, nBlocksMax) :: Pickup_Heating3D
+  real, Dimension(-1:nAlts + 2, 1:nLons, 1:nLats, nBlocksMax) :: OP_Heating3D
+  real, Dimension(-1:nAlts + 2, 1:nLons, 1:nLats, nBlocksMax) :: HP_Heating3D
+  real, Dimension(-1:nAlts + 2, 1:nLons, 1:nLats, nBlocksMax) :: Pickup_Heating3D
 
 !! Aerosol Calculation Variables
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: AerosolClassA
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: AerosolClassB
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: AerosolClassC
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: AerosolClassA
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: AerosolClassB
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: AerosolClassC
 
 !! Aerosol Loss Rates
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nSpeciesTotal, nBlocksMax) :: AerosolTrappingLoss
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: H2AerosolProduction
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nSpeciesTotal, nBlocksMax) :: AerosolTrappingLoss
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: H2AerosolProduction
 
 !! Isotope Chemistry Variables
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: IsotopeScaling
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: IsotopeScaling
 
 !!! JMB eTemp Vars
 
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: PhotoEHeat
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_ee
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: PhotoEHeat
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_ee
 !
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_ch5pe
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_c2h5pe
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_hcnhpe
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_ch5pe
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_c2h5pe
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_hcnhpe
 !
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_n2e
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_ch4e
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_h2e
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_n2e
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_ch4e
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_h2e
 
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Collision_Totale
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: eLambda_Temp
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Qei
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Qen_elas
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Qen_N2rot
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Qen_N2vib
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: Qen_inelas
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Collision_Totale
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: eLambda_Temp
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Qei
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Qen_elas
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Qen_N2rot
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Qen_N2vib
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: Qen_inelas
 
 !!! Time independent part and Time-dep part -- due to eccentricity
-  real, Dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 1:3, nBlocksMax) :: TideAIndp
-  real, Dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 1:3, nBlocksMax) :: TideADep
+  real, Dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 1:3, nBlocksMax) :: TideAIndp
+  real, Dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 1:3, nBlocksMax) :: TideADep
 
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: HCNCoolRatio
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: MeshRatio
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, nBlocksMax) :: MeanMeshRatio
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: HCNCoolRatio
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: MeshRatio
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: MeanMeshRatio
 
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: YChar, XpS
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: SmithErf, NewErf
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: OldChap, NewChap
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: OldHs, NewHs
-  real, Dimension(1:nLons, 1:nLats, 1:nAlts, 1:nSpecies, nBlocksMax) :: ChapIntegralS
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: YChar, XpS
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: SmithErf, NewErf
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: OldChap, NewChap
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: OldHs, NewHs
+  real, Dimension(1:nAlts, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax) :: ChapIntegralS
 contains
 
   subroutine init_planet

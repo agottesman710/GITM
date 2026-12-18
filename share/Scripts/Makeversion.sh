@@ -38,8 +38,8 @@ writegitversion(){
     # format is var = "some text" // NEW_LINE("A") // & ...
     # NEW_LINE("A") is the newline character, where A is any text (used for decoding)
     # This implementation seemed line the least amount of extra code & conditionals
-    # We parse thru the different files (from git status) and for each write the 
-    # continuation on the prev line, this file name, and a newline character. 
+    # We parse thru the different files (from git status) and for each write the
+    # continuation on the prev line, this file name, and a newline character.
     # This allows the first line to be a linrbreak & the last line to not have anything
     for file in $files; do
         printf ' // &\n\"'$file'\" // NEW_LINE(\"A\")' >> src/.version
@@ -49,12 +49,15 @@ writegitversion(){
 
     printf 'character(*), parameter :: DifferentFilesElectrodynamics = ""' >> src/.version
 
-    files=$(git -C ext/Electrodynamics status --porcelain | awk '{print $NF}')
-    for file in $files; do
-        printf ' // &\n\"'$file'\" // NEW_LINE(\"A\")' >> src/.version
-        # echo  "$file,&" >> src/.version
-    done
+    if [ -d ext/Electrodynamics ]; then
+        files=$(git -C ext/Electrodynamics status --porcelain | awk '{print $NF}')
+        for file in $files; do
+            printf ' // &\n\"'$file'\" // NEW_LINE(\"A\")' >> src/.version
+            # echo  "$file,&" >> src/.version
+        done
+    fi
     echo '' >> src/.version
+
 
 }
 

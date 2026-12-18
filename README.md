@@ -203,22 +203,21 @@ was developed at NRL.
 ## Setting the Resolution
 
 GITM uses a 2d domain decomposition with blocks. This means that in
-each direction, you set the number of cells in each block in the
-src/ModSize.f90 file. We almost always leave this as 9 cells in both
-the latitude and longitude direction, since the math is easy with this
-number. You can then set the resolution by asking for the number of
-blocks you want in the `UAM.in` file.
+each direction, you set the number of cells in each block with
+`./Config.pl -g=nLons,nLats,nAlts,nBlocksMax` (for example
+`./Config.pl -g=8,8,50,4`), which writes them into
+srcUABATL/BATL_size.f90, the only place the block size is set. nLons and
+nLats must be even. You can then set the resolution by asking for the
+number of blocks you want in the `UAM.in` file. nBlocksMax is the default
+number of blocks per processor; `#GRIDBLOCK` in `UAM.in` changes it.
 
-If you wanted a grid that is (for example) 1 deg (lat) by 5 deg (lon),
-you would need 20 blocks (9 x 20 = 180 cells) in latitude and 8 blocks
-(9 x 8 = 72 cells) in longitude.  You need a total of 160 processors for this
-simulation. You can change the `UAM.in` file for these number of cells.
-To get a simple 5 deg x 5 deg resolution, you need 4 blocks in lat
-and 8 blocks in longitude, or 32 processors.  If you have fewer
-processors, you can change the parameters in `src/ModSize.f90` and adjust the
-number of cells in each block to compensate. For example, you have 8
-processors, so you can adjust `src/ModSize.f90` to have 18 cells in lat and
-lon, then ask for 2 (lat) x 4 (lon) blocks to get 5 deg x 5 deg resolution.
+If you wanted a grid that is (for example) 1 deg (lat) by 5 deg (lon)
+with 18 cells per block (`-g=18,18,50,1`), you would need 10 blocks
+(18 x 10 = 180 cells) in latitude and 4 blocks (18 x 4 = 72 cells) in
+longitude, 40 blocks in all. You can change the `UAM.in` file for these
+number of blocks. With one block per processor that needs 40 processors;
+with fewer processors, give each processor more blocks with
+`#GRIDBLOCK` (for example 5 blocks per processor on 8 processors).
 
 See the 
 [grid page](https://gitm.readthedocs.io/en/latest/internals/grid/#horizontal-resolution)

@@ -3,13 +3,13 @@
 
 subroutine finalize_gitm
 
+  use ModGITM
   use ModInputs
-  use ModSphereInterface
+  use ModGitmBatl, only: clean_gitm_batl
   use ModErrors
 
   implicit none
 
-  logical :: didOk
   integer :: iError, iBlock, iOutputType
   integer :: nMLTsTmp, nLatsTmp
 
@@ -18,11 +18,9 @@ subroutine finalize_gitm
   ! if (.not. Is1D) &
   !   call UA_calc_electrodynamics(nMLTsTmp, nLatsTmp)
 
-  do iOutputType = 1, nOutputTypes
-    do iBlock = 1, nBlocks
-      call output("UA/data/", iBlock, iOutputType)
-    enddo
-  enddo
+  ! Write every output type at the final time (not twice if write_output
+  ! already wrote it at this time)
+  call write_output(.true.)
 
   if (IsOpenLogFile) close(iLogFileUnit_)
 
@@ -39,20 +37,11 @@ subroutine finalize_gitm
   endif
 
   call end_timing("Finalize")
-  call end_timing("GITM")
+  if (.not. IsFramework) call end_timing("GITM")
 
   if (iDebugLevel >= 0) call report_timing("all")
 
-  if (.not. Is1D) then
-    ! cleanup UAM
-     !! get rid of data xfer structure
-    call UAM_XFER_destroy(ok=didOk)
-    if (.not. didOk) then
-      call UAM_write_error()
-      if (.not. IsFrameWork) call stop_gitm("problem with finalize")
-    endif
-
-  endif
+  call clean_gitm_batl
 
   ! cleanup mpi
   if (.not. IsFrameWork) call MPI_FINALIZE(iError)

@@ -264,6 +264,7 @@ subroutine init_msis
   use EUA_ModMsis00, ONLY: meters, gtd7, tselec
   use msis_init, only: msisinit
   use ModB107, only: b107_convert
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -352,13 +353,14 @@ subroutine init_msis
   iyd = iTimeArray(1)*1000 + iJulianDay
 
   do iBlock = 1, nBlocks
-    do iAlt = -1, nAlts + 2
+    if (Unused_B(iBlock)) cycle
+    do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+        do iAlt = -1, nAlts + 2
 
-          geo_lon = mod(Longitude(iLon, iBlock)*180.0/pi + 360.0, 360.0)
+          geo_lon = mod(Longitude_GB(iLon, iLat, iBlock)*180.0/pi + 360.0, 360.0)
 
-          geo_lat = Latitude(iLat, iBlock)*180.0/pi
+          geo_lat = Latitude_GB(iLon, iLat, iBlock)*180.0/pi
           if (geo_lat < -90.0) then
             geo_lat = -180.0 - geo_lat
             geo_lon = mod(geo_lon + 180.0, 360.0)
@@ -368,7 +370,7 @@ subroutine init_msis
             geo_lon = mod(geo_lon + 180.0, 360.0)
           endif
 
-          geo_alt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+          geo_alt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
           geo_lst = mod(utime/3600.0 + geo_lon/15.0, 24.0)
 
           !
@@ -384,53 +386,53 @@ subroutine init_msis
           msis_temp = msis_temp1
 
           ! Initialize densities to zero in case msis does not set it
-          NDensityS(iLon, iLat, iAlt, :, iBlock) = 1.0
+          NDensityS(iAlt, iLon, iLat, :, iBlock) = 1.0
 
-          NDensityS(iLon, iLat, iAlt, iHe_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iHe_, iBlock) = &
             max(msis_dens10(1), 100.0)
-          NDensityS(iLon, iLat, iAlt, iO_3P_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iO_3P_, iBlock) = &
             max(msis_dens10(2), 100.0)
-          NDensityS(iLon, iLat, iAlt, iN2_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iN2_, iBlock) = &
             max(msis_dens10(3), 100.0)
-          NDensityS(iLon, iLat, iAlt, iO2_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iO2_, iBlock) = &
             max(msis_dens10(4), 100.0)
-          NDensityS(iLon, iLat, iAlt, iH_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iH_, iBlock) = &
             max(msis_dens10(7), 100.0)
-          NDensityS(iLon, iLat, iAlt, iN_4S_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iN_4S_, iBlock) = &
             max(msis_dens10(8), 100.0)
-          NDensityS(iLon, iLat, iAlt, iNO_, iBlock) = &
+          NDensityS(iAlt, iLon, iLat, iNO_, iBlock) = &
             max(msis_dens10(10), 100.0)
 
-          NDensityS(iLon, iLat, iAlt, iN_2P_, iBlock) = &
-            NDensityS(iLon, iLat, iAlt, iN_4S_, iBlock)/10000.0
-          NDensityS(iLon, iLat, iAlt, iN_2D_, iBlock) = &
-            NDensityS(iLon, iLat, iAlt, iN_4S_, iBlock)/100.0
-          NDensityS(iLon, iLat, iAlt, iO_1D_, iBlock) = &
-            NDensityS(iLon, iLat, iAlt, iO_3P_, iBlock)*0.0 + 1
+          NDensityS(iAlt, iLon, iLat, iN_2P_, iBlock) = &
+            NDensityS(iAlt, iLon, iLat, iN_4S_, iBlock)/10000.0
+          NDensityS(iAlt, iLon, iLat, iN_2D_, iBlock) = &
+            NDensityS(iAlt, iLon, iLat, iN_4S_, iBlock)/100.0
+          NDensityS(iAlt, iLon, iLat, iO_1D_, iBlock) = &
+            NDensityS(iAlt, iLon, iLat, iO_3P_, iBlock)*0.0 + 1
 
-          MeanMajorMass(iLon, iLat, iAlt) = 0
+          MeanMajorMass(iAlt, iLon, iLat, iBlock) = 0
 
           do iSpecies = 1, nSpecies
-            MeanMajorMass(iLon, iLat, iAlt) = &
-              MeanMajorMass(iLon, iLat, iAlt) + &
+            MeanMajorMass(iAlt, iLon, iLat, iBlock) = &
+              MeanMajorMass(iAlt, iLon, iLat, iBlock) + &
               Mass(iSpecies)* &
-              NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)/ &
-              sum(NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
+              NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)/ &
+              sum(NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
           enddo
 
-          TempUnit(iLon, iLat, iAlt) = &
-            MeanMajorMass(iLon, iLat, iAlt)/Boltzmanns_Constant
+          TempUnit(iAlt, iLon, iLat, iBlock) = &
+            MeanMajorMass(iAlt, iLon, iLat, iBlock)/Boltzmanns_Constant
 
-          Temperature(iLon, iLat, iAlt, iBlock) = &
-            msis_temp(2)/TempUnit(iLon, iLat, iAlt)
+          Temperature(iAlt, iLon, iLat, iBlock) = &
+            msis_temp(2)/TempUnit(iAlt, iLon, iLat, iBlock)
 
-          Rho(iLon, iLat, iAlt, iBlock) = msis_dens(6)
+          Rho(iAlt, iLon, iLat, iBlock) = msis_dens(6)
 
-          NDensity(iLon, iLat, iAlt, iBlock) = &
-            sum(NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
+          NDensity(iAlt, iLon, iLat, iBlock) = &
+            sum(NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
 
-          LogNS(iLon, iLat, iAlt, 1:nSpecies, iBlock) = &
-            log(NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
+          LogNS(iAlt, iLon, iLat, 1:nSpecies, iBlock) = &
+            log(NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
 
           hwm_utime = utime
           hwm_alt = geo_alt
@@ -450,13 +452,13 @@ subroutine init_msis
                        hwm_f107a, hwm_f107, hwm_ap, path, qw)
 
             ! qw is north&east
-            Velocity(iLon, iLat, iAlt, iEast_, iBlock) = qw(2)
-            Velocity(iLon, iLat, iAlt, iNorth_, iBlock) = qw(1)
+            Velocity(iAlt, iLon, iLat, iEast_, iBlock) = qw(2)
+            Velocity(iAlt, iLon, iLat, iNorth_, iBlock) = qw(1)
 
           else
 
-            Velocity(iLon, iLat, iAlt, iEast_, iBlock) = 0.0
-            Velocity(iLon, iLat, iAlt, iNorth_, iBlock) = 0.0
+            Velocity(iAlt, iLon, iLat, iEast_, iBlock) = 0.0
+            Velocity(iAlt, iLon, iLat, iNorth_, iBlock) = 0.0
 
           endif
 
@@ -638,21 +640,21 @@ subroutine calc_co2(iBlock)
   implicit none
 
   integer, intent(in) :: iBlock
-  integer :: iAlt
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  integer :: iAlt, iLon, iLat
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: &
     Have, Hn2, Ho, r, Hco2, Hco2t
 
   Have = -Boltzmanns_Constant* &
-         Temperature(:, :, :, iBlock)*TempUnit/( &
-         MeanMajorMass*Gravity_GB(:, :, :, iBlock))
+         Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock)/( &
+         MeanMajorMass(:, :, :, iBlock)*Gravity_GB(:, :, :, iBlock))
   Hn2 = -Boltzmanns_Constant* &
-        Temperature(:, :, :, iBlock)*TempUnit/( &
+        Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock)/( &
         Mass(iN2_)*Gravity_GB(:, :, :, iBlock))
   Ho = -Boltzmanns_Constant* &
-       Temperature(:, :, :, iBlock)*TempUnit/( &
+       Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock)/( &
        Mass(iO_3P_)*Gravity_GB(:, :, :, iBlock))
   Hco2t = -Boltzmanns_Constant* &
-          Temperature(:, :, :, iBlock)*TempUnit/( &
+          Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock)/( &
           Mass(iCO2_)*Gravity_GB(:, :, :, iBlock))
 
   ! This calculates the ratio between the current average scale height
@@ -667,20 +669,23 @@ subroutine calc_co2(iBlock)
 
   Hco2 = (1.0 - r)*Hco2t + r*Have
 
-  ! Start at the bottom of the model:
+  ! Start at the bottom of the model, then do hydrostatic to the top
+  ! using the inferred scale height (column recursion, iAlt innermost).
 
-  do iAlt = -1, 0
-    NDensityS(:, :, iAlt, iCO2_, iBlock) = &
-      CO2ppm*1e-6/(1.0 - CO2ppm*1e-6)*NDensity(:, :, iAlt, iBlock)
-  enddo
-
-  ! Then do hydrostatic to the top using the inferred scale height.
-
-  do iAlt = 1, nAlts + 2
-    NDensityS(:, :, iAlt, iCO2_, iBlock) = &
-      NDensityS(:, :, iAlt - 1, iCO2_, iBlock)* &
-      Temperature(:, :, iAlt - 1, iBlock)/Temperature(:, :, iAlt, iBlock)* &
-      exp(-dAlt_GB(:, :, iAlt, iBlock)/Hco2(:, :, iAlt))
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
+      do iAlt = -1, 0
+        NDensityS(iAlt, iLon, iLat, iCO2_, iBlock) = &
+          CO2ppm*1e-6/(1.0 - CO2ppm*1e-6)*NDensity(iAlt, iLon, iLat, iBlock)
+      enddo
+      do iAlt = 1, nAlts + 2
+        NDensityS(iAlt, iLon, iLat, iCO2_, iBlock) = &
+          NDensityS(iAlt - 1, iLon, iLat, iCO2_, iBlock)* &
+          Temperature(iAlt - 1, iLon, iLat, iBlock)/ &
+          Temperature(iAlt, iLon, iLat, iBlock)* &
+          exp(-dAlt_GB(iAlt, iLon, iLat, iBlock)/Hco2(iAlt, iLon, iLat))
+      enddo
+    enddo
   enddo
 
 end subroutine calc_co2

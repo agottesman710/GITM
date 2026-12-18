@@ -8,20 +8,41 @@
 !
 ! Comments: Routines to write data output (both the desired model output files
 !           and satellite output).  Also calls the logfile output routine.
+!
+! doForce: write every output type now (used at the end of the run), but
+! never twice at the same simulation time.
 !-----------------------------------------------------------------------------
 
-subroutine write_output
+subroutine write_output(doForce)
 
   use ModTime
   use ModInputs
   use ModGITM
+  use ModOutputBackend, only: ActiveBackend, init_output_backend, &
+                              requestedBackendName
+  use ModGitmGeometry, only: IsLonLatGrid
+  use UABATL_lib, only: nLevelMax
 
   implicit none
 
+  logical, intent(in) :: doForce
+  logical :: doWriteFile
   real, external :: get_timing
   real :: ProjectedTime, CompletedTime, RealTime
-  integer :: i, nMLTsTmp, nLatsTmp, iBlock
-  logical :: IsDone
+  integer :: i, iBlock
+
+  ! For cTime construction and collective open/close
+  character(len=5)  :: cType
+  character(len=24) :: cTime
+  character(len=2)  :: cYear, cMonth, cDay, cHour, cMinute, cSecond
+  character(len=4)  :: cYearL
+  integer :: cL
+
+  logical, save :: IsFirstOutput = .true.
+  real, save :: tLastOutputWrite(nMaxOutputTypes)
+  real, save :: tLastLogWrite
+
+  doWriteFile = doForce
 
   if (floor((tSimulation - dt)/DtReport) /= &
       floor((tsimulation)/DtReport) .and. iDebugLevel >= 0) then
@@ -39,19 +60,68 @@ subroutine write_output
     endif
   endif
 
+  ! Initialize output: USR var registration must precede container schema init
+  ! (define_schema_*dusr reads nUsrVars*D, which register_usr_var populates).
+  if (IsFirstOutput) then
+    tLastOutputWrite = -1.0
+    tLastLogWrite = -1.0
+    call init_usr_output_registry()
+    call init_output_backend(requestedBackendName)
+    ! The netcdf backend writes one global (lon, lat) array of uniform cells
+    ! and places a block by its root position: no refined blocks, no cube.
+    if (ActiveBackend%name == 'netcdf' .and. &
+        (nLevelMax > 0 .or. .not. IsLonLatGrid)) call stop_gitm( &
+        'write_output: #OUTPUTBACKEND netcdf needs an unrefined lon-lat grid;'// &
+        ' use legacy or mpiio with AMR, a refined grid or #GRIDCUBE')
+    IsFirstOutput = .false.
+  endif
+
   DtPlot = DtPlotSave
   if (CurrentTime >= PlotTimeChangeStart .and. &
       CurrentTime <= PlotTimeChangeEnd) then
     DtPlot = PlotTimeChangeDt
   endif
 
-  IsDone = .false.
+  ! Construct the filename time string (same logic as in output()).
+  call i2s(mod(iTimeArray(1), 100), cYear, 2)
+  call i2s(iTimeArray(1), cYearL, 4)
+  call i2s(iTimeArray(2), cMonth, 2)
+  call i2s(iTimeArray(3), cDay, 2)
+  call i2s(iTimeArray(4), cHour, 2)
+  call i2s(iTimeArray(5), cMinute, 2)
+  call i2s(iTimeArray(6), cSecond, 2)
+  if (.not. UseSecondsInFilename) cSecond = '00'
+  if (UseCCMCFileName) then
+    cTime = "GITM_"//cYearL//"-"//cMonth//"-"//cDay//"T" &
+            //cHour//"-"//cMinute//"-"//cSecond
+    cL = 24
+  else
+    cTime = "t"//cYear//cMonth//cDay//"_"//cHour//cMinute//cSecond
+    cL = 14
+  endif
+
   do i = 1, nOutputTypes
-    if (floor((tSimulation - dt)/DtPlot(i)) /= &
-        floor((tsimulation)/DtPlot(i)) .or. tSimulation == 0.0) then
+    if (tSimulation /= tLastOutputWrite(i) .and. &
+        (floor((tSimulation - dt)/DtPlot(i)) /= floor((tsimulation)/DtPlot(i)) &
+         .or. (tSimulation == 0.0) &
+         .or. doWriteFile)) then
+
+      ! Compute cType with same Is1D adjustment used inside output().
+      cType = OutputType(i)
+      if (cType(1:2) == "3D" .and. Is1D) cType(1:2) = "1D"
+      ! For collective backends (mpiio, netcdf): collectively open the shared
+      ! output file before the block loop (all processors, also those
+      ! without blocks).
+      ! For legacy: open_file is a no-op; per-block files are opened inside output().
+      call ActiveBackend%open_file(outputDir, cType, cTime, cL)
       do iBlock = 1, nBlocks
+        if (Unused_B(iBlock)) cycle
         call output(outputDir, iBlock, i)
       enddo
+      ! For collective backends: collectively close the file after all blocks are done.
+      ! For legacy: close_file is a no-op.
+      call ActiveBackend%close_file()
+      tLastOutputWrite(i) = tSimulation
     endif
   enddo
 
@@ -62,10 +132,10 @@ subroutine write_output
     call write_restart(restartOutDir)
   endif
 
-  if (floor((tSimulation - dt)/DtLogfile) /= &
-      floor((tsimulation)/DtLogfile)) then
+  if (tSimulation /= tLastLogWrite .and. &
+      floor((tSimulation - dt)/DtLogfile) /= floor((tsimulation)/DtLogfile)) then
     call logfile(logDir)
+    tLastLogWrite = tSimulation
   endif
 
 end subroutine write_output
-

@@ -126,6 +126,7 @@ IMF / potential
 0.0		IMF By
 -2.0		IMF Bz
 400.0		Solar wind Vx
+5.0		Solar wind density (/cc)
 
 or
 

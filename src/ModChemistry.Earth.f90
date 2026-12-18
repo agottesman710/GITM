@@ -25,16 +25,16 @@ contains
 
     integer, intent(in) :: iLon, iLat, iAlt, iBlock
 
-    tn = Temperature(iLon, iLat, iAlt, iBlock)* &
-         TempUnit(iLon, iLat, iAlt)
+    tn = Temperature(iAlt, iLon, iLat, iBlock)* &
+         TempUnit(iAlt, iLon, iLat, iBlock)
 
-    tr = (iTemperature(iLon, iLat, iAlt, iBlock) &
+    tr = (iTemperature(iAlt, iLon, iLat, iBlock) &
           + tn)/2.0
 
     tr3 = tr/300.0
-    te3 = eTemperature(iLon, iLat, iAlt, iBlock)/300.0
-    te12d = eTemperature(iLon, iLat, iAlt, iBlock)/1200.0
-    te227d = -22740.0/eTemperature(iLon, iLat, iAlt, iBlock)
+    te3 = eTemperature(iAlt, iLon, iLat, iBlock)/300.0
+    te12d = eTemperature(iAlt, iLon, iLat, iBlock)/1200.0
+    te227d = -22740.0/eTemperature(iAlt, iLon, iLat, iBlock)
 
     te3m07 = te3**(-0.7)
     te12m056 = te12d**(-0.56)
@@ -46,10 +46,10 @@ contains
     tr3m08 = tr3**(-0.8)
     tr3m04 = tr3**(-0.4)
 
-    te22m05 = eTemperature(iLon, iLat, iAlt, iBlock)**(.5)* &
+    te22m05 = eTemperature(iAlt, iLon, iLat, iBlock)**(.5)* &
               exp(te227d)
 
-    ti = iTemperature(iLon, iLat, iAlt, iBlock)
+    ti = iTemperature(iAlt, iLon, iLat, iBlock)
 
     tn1 = exp(107.8/tn)
     tn06 = exp(67.5/tn)
@@ -99,7 +99,7 @@ contains
     ! O2 -> 2O
     ! ----------------------------------------------------------
 
-    rr = EuvDissRateS(iLon, iLat, iAlt, iO2_, iBlock)
+    rr = EuvDissRateS(iAlt, iLon, iLat, iO2_, iBlock)
 
     Reaction = rr* &
                Neutrals(iO2_)
@@ -140,7 +140,7 @@ contains
     ! N2 -> 2N
     ! ----------------------------------------------------------
 
-    Reaction = EuvDissRateS(iLon, iLat, iAlt, iN2_, iBlock)* &
+    Reaction = EuvDissRateS(iAlt, iLon, iLat, iN2_, iBlock)* &
                Neutrals(iN2_)
 
     !              Reaction = 5.0e-12 * &
@@ -158,7 +158,7 @@ contains
 
     ! Solar EUV
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iN2P_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iN2P_, iBlock)* &
                Neutrals(iN2_)
 
     IonSources(iN2P_) = IonSources(iN2P_) + Reaction
@@ -166,8 +166,8 @@ contains
 
     ! Aurora
 
-    Reaction = AuroralIonRateS(iLon, iLat, iAlt, iN2_, iBlock) + &
-               IonPrecipIonRateS(iLon, iLat, iAlt, iN2_, iBlock)
+    Reaction = AuroralIonRateS(iAlt, iLon, iLat, iN2_, iBlock) + &
+               IonPrecipIonRateS(iAlt, iLon, iLat, iN2_, iBlock)
 
     IonSources(iN2P_) = IonSources(iN2P_) + Reaction
     NeutralLosses(iN2_) = NeutralLosses(iN2_) + Reaction
@@ -323,7 +323,7 @@ contains
     ! Solar EUV
     ! -----------
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iO2P_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iO2P_, iBlock)* &
                Neutrals(iO2_)
 
     IonSources(iO2P_) = IonSources(iO2P_) + Reaction
@@ -335,8 +335,8 @@ contains
     ! Aurora
     ! -----------
 
-    Reaction = AuroralIonRateS(iLon, iLat, iAlt, iO2_, iBlock) + &
-               IonPrecipIonRateS(iLon, iLat, iAlt, iO2_, iBlock)
+    Reaction = AuroralIonRateS(iAlt, iLon, iLat, iO2_, iBlock) + &
+               IonPrecipIonRateS(iAlt, iLon, iLat, iO2_, iBlock)
 
     IonSources(iO2P_) = IonSources(iO2P_) + Reaction
 
@@ -450,7 +450,7 @@ contains
 
 !              rr = 1.9e-13 * te3m05
     rr = 2.4e-13*te3m07
-!              if (eTemperature(iLon,iLat,iAlt,iBlock) .lt. 1200) then
+!              if (eTemperature(iAlt,iLon,iLat,iBlock) .lt. 1200) then
 !                 rr = 1.9e-13* te12m056
 !              else
 !                 rr = 7.4e-14* te12m056
@@ -574,7 +574,7 @@ contains
 
     ! Solar EUV
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iO_4SP_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iO_4SP_, iBlock)* &
                Neutrals(iO_3P_)
 
     IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
@@ -582,8 +582,8 @@ contains
 
     ! Aurora
 
-    Reaction = AuroralIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock) + &
-               IonPrecipIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock)
+    Reaction = AuroralIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock) + &
+               IonPrecipIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock)
 
     IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
     NeutralLosses(iO_3P_) = NeutralLosses(iO_3P_) + Reaction
@@ -868,7 +868,7 @@ contains
 
     ! Solar EUV
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iO_2DP_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iO_2DP_, iBlock)* &
                Neutrals(iO_3P_)
 
     IonSources(iO_2DP_) = IonSources(iO_2DP_) + Reaction
@@ -876,7 +876,7 @@ contains
 
     ! Aurora
 
-    !Reaction = AuroralIonRateS(iLon,iLat,iAlt,iO_, iBlock)
+    !Reaction = AuroralIonRateS(iAlt,iLon,iLat,iO_, iBlock)
 
     !IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
     !NeutralLosses(iO_3P_)  = NeutralLosses(iO_3P_)  + Reaction
@@ -941,7 +941,7 @@ contains
 
     ! Solar EUV
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iO_2PP_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iO_2PP_, iBlock)* &
                Neutrals(iO_3P_)
 
     IonSources(iO_2PP_) = IonSources(iO_2PP_) + Reaction
@@ -949,7 +949,7 @@ contains
 
     ! Aurora
 
-    !Reaction = AuroralIonRateS(iLon,iLat,iAlt,iO_, iBlock)
+    !Reaction = AuroralIonRateS(iAlt,iLon,iLat,iO_, iBlock)
 
     !IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
     !NeutralLosses(iO_3P_)  = NeutralLosses(iO_3P_)  + Reaction

@@ -15,15 +15,11 @@ module ModGITM
   integer :: iCommSAMI0
   integer :: SamiMaster, numgitm, numsami
 
-  real, allocatable :: dLonDist_GB(:, :, :, :)
-  real, allocatable :: InvDLonDist_GB(:, :, :, :)
-  real, allocatable :: dLonDist_FB(:, :, :, :)
-  real, allocatable :: InvDLonDist_FB(:, :, :, :)
-  real, allocatable :: dLatDist_GB(:, :, :, :)
-  real, allocatable :: InvDLatDist_GB(:, :, :, :)
-  real, allocatable :: dLatDist_FB(:, :, :, :)
-  real, allocatable :: InvDLatDist_FB(:, :, :, :)
+  ! The horizontal geometry (positions, lengths) is in ModGitmGeometry
   real, allocatable :: Altitude_GB(:, :, :, :)
+  ! The altitude column shared by all blocks (no topography); blocks
+  ! created by AMR get their Altitude_GB from it (set_block_geometry)
+  real :: AltitudeColumn_G(-1:nAlts + 2) = 0.0
   real, allocatable :: dAlt_GB(:, :, :, :)
   real, allocatable :: RadialDistance_GB(:, :, :, :)
   real, allocatable :: InvRadialDistance_GB(:, :, :, :)
@@ -39,15 +35,13 @@ module ModGITM
   real, allocatable :: dAltDLon_CB(:, :, :, :)
   real, allocatable :: dAltDLat_CB(:, :, :, :)
 
-  real, dimension(-1:nLons + 2, nBlocksMax) :: Longitude
-  real, dimension(-1:nLats + 2, nBlocksMax) :: Latitude, TanLatitude, CosLatitude
-
-  real, dimension(nLons, nBlocksMax) :: GradLonM_CB, GradLon0_CB, GradLonP_CB
-  real, dimension(nLats, nBlocksMax) :: GradLatM_CB, GradLat0_CB, GradLatP_CB
-  real, dimension(nLons, nLats, nBlocksMax) :: Altzero
+  ! Stage A layout: 3D grid arrays are (alt, lon, lat, [comp/species,] iBlock).
+  ! 2D horizontal arrays are (lon, lat, iBlock). Every grid-shaped module
+  ! array carries a trailing block index sized nBlocksMax.
+  real, allocatable :: Altzero(:, :, :)
 
   real, allocatable :: Rho(:, :, :, :)
-  real, allocatable :: ColumnIntegralRho(:, :, :)
+  real, allocatable :: ColumnIntegralRho(:, :, :, :)
   real, allocatable :: Temperature(:, :, :, :)
   real, allocatable :: Pressure(:, :, :, :)
   real, allocatable :: NDensity(:, :, :, :)
@@ -68,7 +62,7 @@ module ModGITM
   real, allocatable :: IDensityS(:, :, :, :, :)
   real, allocatable :: IRIDensity(:, :, :, :, :)
 
-  real :: VTEC(-1:nLons + 2, -1:nLats + 2, nBlocksMax)
+  real, allocatable :: VTEC(:, :, :)
 
   real, allocatable :: Gamma(:, :, :, :)
 
@@ -79,27 +73,26 @@ module ModGITM
   ! JMB:  06/24/2016
   real, dimension(nSpecies) :: ThermalDiffCoefS
 
-  real, dimension(nLons, nLats, nBlocksMax) :: &
+  real, allocatable, dimension(:, :, :) :: &
     SurfaceAlbedo, SurfaceTemp, SubsurfaceTemp, tinertia, &
     dSubsurfaceTemp, dSurfaceTemp
 
   real, allocatable :: cp(:, :, :, :)
-  real :: ViscCoef(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1)
-  real :: ViscCoefS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, 1:nSpecies)
+  real, allocatable :: ViscCoef(:, :, :, :)
+  real, allocatable :: ViscCoefS(:, :, :, :, :)
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, allocatable, dimension(:, :, :, :) :: &
     MeanIonMass, MeanMajorMass
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, allocatable, dimension(:, :, :, :) :: &
     e_gyro, i_gyro
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: Collisions
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nIons, nSpecies) :: &
-    IonCollisions
+  real, allocatable :: Collisions(:, :, :, :, :)
+  real, allocatable :: IonCollisions(:, :, :, :, :, :)
 
   real, allocatable :: B0(:, :, :, :, :)
   real, allocatable :: MLatitude(:, :, :, :)
-  real :: MLT(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)
+  real, allocatable :: MLT(:, :, :, :)
   real, allocatable :: MLongitude(:, :, :, :)
   real, allocatable :: DipAngle(:, :, :, :)
   real, allocatable :: sinDipAngle(:, :, :, :)
@@ -116,32 +109,28 @@ module ModGITM
 
   real, allocatable :: cMax_GDB(:, :, :, :, :)
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts, 3) :: &
-    IonDrag
+  real, allocatable :: IonDrag(:, :, :, :, :)
 
   ! JMB:  07/13/2017
   ! 2nd Order Viscosity Terms
-  real, dimension(1:nLons, 1:nLats, 0:nAlts + 1, 3) :: &
-    Viscosity
+  real, allocatable :: Viscosity(:, :, :, :, :)
   ! Added this for the Vertical Winds.  Calculated in calc_sources
   ! and used in add_sources
-  real, dimension(1:nLons, 1:nLats, 0:nAlts + 1, 1:nSpecies) :: &
-    VerticalViscosityS
+  real, allocatable :: VerticalViscosityS(:, :, :, :, :)
 
   ! AGB: Added pressure gradient
   real, allocatable :: IonPressureGradient(:, :, :, :, :)
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts, nSpecies) :: &
-    VerticalIonDrag
+  real, allocatable :: VerticalIonDrag(:, :, :, :, :)
 
   real, allocatable :: Potential(:, :, :, :), PotentialY(:, :, :, :)
-  ! Separate potentials, leaving nBlocks out:
-  real, allocatable :: MagnetosphericPotential(:, :, :), DynamoPotential(:, :, :)
+  ! Separate potentials (now with a block index):
+  real, allocatable :: MagnetosphericPotential(:, :, :, :), DynamoPotential(:, :, :, :)
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: &
+  real, allocatable, dimension(:, :, :, :, :) :: &
     ExB, EField
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2) :: &
+  real, allocatable, dimension(:, :, :) :: &
     ElectronEnergyFluxDiffuse, ElectronAverageEnergyDiffuse, &
     ElectronEnergyFluxMono, ElectronAverageEnergyMono, &
     ElectronEnergyFluxWave, ElectronAverageEnergyWave, &
@@ -167,9 +156,9 @@ module ModGITM
   real, allocatable :: PhotoEFluxTotal(:, :, :, :, :)
 
   real, dimension(nPhotoBins)                 :: PhotoEBins
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: TempUnit
+  real, allocatable :: TempUnit(:, :, :, :)
 
-  real :: LocalTime(-1:nLons + 2)
+  real, allocatable :: LocalTime(:, :, :)
 
   real :: SubsolarLatitude, SubsolarLongitude
 
@@ -195,99 +184,221 @@ contains
   !=========================================================================
   subroutine init_mod_gitm
 
-    if (allocated(dLonDist_GB)) RETURN
-    allocate(dLonDist_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(InvDLonDist_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(dLonDist_FB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(InvDLonDist_FB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(dLatDist_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(InvDLatDist_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(dLatDist_FB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(InvDLatDist_FB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(Altitude_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(dAlt_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(RadialDistance_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(InvRadialDistance_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(Gravity_GB(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(CellVolume(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(dAltDLon_CB(nLons, nLats, nAlts, nBlocks))
-    allocate(dAltDLat_CB(nLons, nLats, nAlts, nBlocks))
-    allocate(Rho(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(ColumnIntegralRho(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2))
-    allocate(Temperature(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(Pressure(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(NDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(eTemperature(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(ITemperature(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(IPressure(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(ePressure(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(SpeciesDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nSpeciesAll, nBlocks))
-    allocate(SpeciesDensityOld(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nSpeciesAll, nBlocks))
-    allocate(LogRhoS(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    if (allocated(Altitude_GB)) RETURN
+
+    ! Block usage and the coordinates are set when the grid is built, so
+    ! init_grid calls this routine before it builds the grid
+    allocate(Unused_B(nBlocksMax))
+    Unused_B = .true.
+    allocate(Altitude_GB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(dAlt_GB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(RadialDistance_GB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(InvRadialDistance_GB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Gravity_GB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(CellVolume(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(dAltDLon_CB(nAlts, nLons, nLats, nBlocksMax))
+    allocate(dAltDLat_CB(nAlts, nLons, nLats, nBlocksMax))
+    allocate(Rho(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(ColumnIntegralRho(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Temperature(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Pressure(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(NDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(eTemperature(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(ITemperature(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(IPressure(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(ePressure(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SpeciesDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nSpeciesAll, nBlocksMax))
+    allocate(SpeciesDensityOld(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nSpeciesAll, nBlocksMax))
+    allocate(LogRhoS(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                      nSpecies, nBlocksMax))
-    allocate(LogNS(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    allocate(LogNS(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                    nSpecies, nBlocksMax))
-    allocate(VerticalVelocity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    allocate(VerticalVelocity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                               nSpecies, nBlocksMax))
-    allocate(NDensityS(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    allocate(NDensityS(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                        nSpeciesTotal, nBlocksMax))
-    allocate(IDensityS(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    allocate(IDensityS(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                        nIons, nBlocksMax))
-    allocate(IRIDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+    allocate(IRIDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                         nIons, nBlocksMax))
-    allocate(Gamma(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(KappaTemp(nLons, nLats, 0:nAlts + 1, nBlocks))
-    allocate(Ke(nLons, nLats, 0:nAlts + 1, nBlocks))
-    allocate(dKe(nLons, nLats, 0:nAlts + 1, nBlocks))
-    allocate(cp(nLons, nLats, -1:nAlts + 2, nBlocks))
-    allocate(B0(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 4, nBlocks))
+    allocate(Gamma(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(KappaTemp(0:nAlts + 1, nLons, nLats, nBlocksMax))
+    allocate(Ke(0:nAlts + 1, nLons, nLats, nBlocksMax))
+    allocate(dKe(0:nAlts + 1, nLons, nLats, nBlocksMax))
+    allocate(cp(-1:nAlts + 2, nLons, nLats, nBlocksMax))
+    allocate(B0(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 4, nBlocksMax))
     B0 = 0.0
-    allocate(MLatitude(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(MLongitude(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(DipAngle(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(sinDipAngle(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(DecAngle(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(b0_d1(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_d2(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_d3(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_e1(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_e2(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_e3(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(b0_cD(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(b0_Be3(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(cMax_GDB(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, 3, nBlocks))
-    allocate(IonPressureGradient(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(Potential(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
-    allocate(MagnetosphericPotential(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2))
-    allocate(DynamoPotential(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2))
-    allocate(PotentialY(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocks))
+    allocate(MLatitude(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(MLongitude(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(DipAngle(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(sinDipAngle(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(DecAngle(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(b0_d1(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_d2(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_d3(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_e1(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_e2(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_e3(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(b0_cD(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(b0_Be3(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(cMax_GDB(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, 3, nBlocksMax))
+    allocate(IonPressureGradient(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(Potential(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(MagnetosphericPotential(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(DynamoPotential(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(PotentialY(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
     PotentialY = 0.0
-    allocate(Velocity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(IVelocity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(DivIVelocity(1:nLons, 1:nLats, 1:nAlts, nBlocks))
-    allocate(IVelocityPar(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
+    allocate(Velocity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(IVelocity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(DivIVelocity(1:nAlts, 1:nLons, 1:nLats, nBlocksMax))
+    allocate(IVelocityPar(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
     IVelocityPar = 0.0
-    allocate(IVelocityPerp(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, nBlocks))
-    allocate(Emissions(nLons, nLats, nAlts, nEmissions, nBlocks))
-    allocate(vEmissionRate(nLons, nLats, nAlts, nEmissionWavelengths, nBlocks))
-    allocate(PhotoElectronDensity(nLons, nLats, nAlts, nPhotoBins, nBlocks))
-    allocate(PhotoElectronRate(nLons, nLats, nAlts, nPhotoBins, nBlocks))
-    allocate(PhotoEFluxU(nLons, nLats, nAlts, nPhotoBins, nBlocks))
-    allocate(PhotoEFluxD(nLons, nLats, nAlts, nPhotoBins, nBlocks))
-    allocate(PhotoEFluxTotal(nLons, nLats, nAlts, nBlocks, 2))
+    allocate(IVelocityPerp(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(Emissions(nAlts, nLons, nLats, nEmissions, nBlocksMax))
+    allocate(vEmissionRate(nAlts, nLons, nLats, nEmissionWavelengths, nBlocksMax))
+    allocate(PhotoElectronDensity(nAlts, nLons, nLats, nPhotoBins, nBlocksMax))
+    allocate(PhotoElectronRate(nAlts, nLons, nLats, nPhotoBins, nBlocksMax))
+    allocate(PhotoEFluxU(nAlts, nLons, nLats, nPhotoBins, nBlocksMax))
+    allocate(PhotoEFluxD(nAlts, nLons, nLats, nPhotoBins, nBlocksMax))
+    allocate(PhotoEFluxTotal(nAlts, nLons, nLats, 2, nBlocksMax))
+
+    ! Formerly static arrays (zero-initialized, as static storage was):
+    allocate(Altzero(nLons, nLats, nBlocksMax))
+    Altzero = 0.0
+    allocate(VTEC(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    VTEC = 0.0
+    allocate(SurfaceAlbedo(nLons, nLats, nBlocksMax))
+    SurfaceAlbedo = 0.0
+    allocate(SurfaceTemp(nLons, nLats, nBlocksMax))
+    SurfaceTemp = 0.0
+    allocate(SubsurfaceTemp(nLons, nLats, nBlocksMax))
+    SubsurfaceTemp = 0.0
+    allocate(tinertia(nLons, nLats, nBlocksMax))
+    tinertia = 0.0
+    allocate(dSubsurfaceTemp(nLons, nLats, nBlocksMax))
+    dSubsurfaceTemp = 0.0
+    allocate(dSurfaceTemp(nLons, nLats, nBlocksMax))
+    dSurfaceTemp = 0.0
+    allocate(ViscCoef(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
+    ViscCoef = 0.0
+    allocate(ViscCoefS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, 1:nSpecies, nBlocksMax))
+    ViscCoefS = 0.0
+    allocate(MeanIonMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    MeanIonMass = 0.0
+    allocate(MeanMajorMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    MeanMajorMass = 0.0
+    allocate(e_gyro(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    e_gyro = 0.0
+    allocate(i_gyro(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    i_gyro = 0.0
+    allocate(Collisions(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    Collisions = 0.0
+    allocate(IonCollisions(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
+                           nIons, nSpecies, nBlocksMax))
+    IonCollisions = 0.0
+    allocate(MLT(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    MLT = 0.0
+    allocate(IonDrag(1:nAlts, 1:nLons, 1:nLats, 3, nBlocksMax))
+    IonDrag = 0.0
+    allocate(Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, 3, nBlocksMax))
+    Viscosity = 0.0
+    allocate(VerticalViscosityS(0:nAlts + 1, 1:nLons, 1:nLats, 1:nSpecies, nBlocksMax))
+    VerticalViscosityS = 0.0
+    allocate(VerticalIonDrag(1:nAlts, 1:nLons, 1:nLats, nSpecies, nBlocksMax))
+    VerticalIonDrag = 0.0
+    allocate(ExB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    ExB = 0.0
+    allocate(EField(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    EField = 0.0
+    allocate(ElectronEnergyFluxDiffuse(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronEnergyFluxDiffuse = 0.0
+    allocate(ElectronAverageEnergyDiffuse(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronAverageEnergyDiffuse = 0.0
+    allocate(ElectronEnergyFluxMono(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronEnergyFluxMono = 0.0
+    allocate(ElectronAverageEnergyMono(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronAverageEnergyMono = 0.0
+    allocate(ElectronEnergyFluxWave(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronEnergyFluxWave = 0.0
+    allocate(ElectronAverageEnergyWave(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ElectronAverageEnergyWave = 0.0
+    allocate(IonEnergyFlux(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    IonEnergyFlux = 0.0
+    allocate(IonAverageEnergy(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    IonAverageEnergy = 0.0
+    allocate(TempUnit(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    TempUnit = 0.0
+    allocate(LocalTime(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    LocalTime = 0.0
+
+    ! Zero-initialize every array that has no explicit initial value, so that
+    ! unused blocks (iBlock > nBlocks) hold defined values:
+    Altitude_GB = 0.0
+    dAlt_GB = 0.0
+    RadialDistance_GB = 0.0
+    InvRadialDistance_GB = 0.0
+    Gravity_GB = 0.0
+    CellVolume = 0.0
+    dAltDLon_CB = 0.0
+    dAltDLat_CB = 0.0
+    Rho = 0.0
+    ColumnIntegralRho = 0.0
+    Temperature = 0.0
+    Pressure = 0.0
+    NDensity = 0.0
+    eTemperature = 0.0
+    ITemperature = 0.0
+    IPressure = 0.0
+    ePressure = 0.0
+    SpeciesDensity = 0.0
+    SpeciesDensityOld = 0.0
+    LogRhoS = 0.0
+    LogNS = 0.0
+    VerticalVelocity = 0.0
+    NDensityS = 0.0
+    IDensityS = 0.0
+    IRIDensity = 0.0
+    Gamma = 0.0
+    KappaTemp = 0.0
+    Ke = 0.0
+    dKe = 0.0
+    cp = 0.0
+    MLatitude = 0.0
+    MLongitude = 0.0
+    DipAngle = 0.0
+    sinDipAngle = 0.0
+    DecAngle = 0.0
+    b0_d1 = 0.0
+    b0_d2 = 0.0
+    b0_d3 = 0.0
+    b0_e1 = 0.0
+    b0_e2 = 0.0
+    b0_e3 = 0.0
+    b0_cD = 0.0
+    b0_Be3 = 0.0
+    cMax_GDB = 0.0
+    IonPressureGradient = 0.0
+    Potential = 0.0
+    MagnetosphericPotential = 0.0
+    DynamoPotential = 0.0
+    Velocity = 0.0
+    IVelocity = 0.0
+    DivIVelocity = 0.0
+    IVelocityPerp = 0.0
+    Emissions = 0.0
+    vEmissionRate = 0.0
+    PhotoElectronDensity = 0.0
+    PhotoElectronRate = 0.0
+    PhotoEFluxU = 0.0
+    PhotoEFluxD = 0.0
+    PhotoEFluxTotal = 0.0
+
   end subroutine init_mod_gitm
   !=========================================================================
   subroutine clean_mod_gitm
 
-    if (.not. allocated(dLonDist_GB)) RETURN
-    deallocate(dLonDist_GB)
-    deallocate(InvDLonDist_GB)
-    deallocate(dLonDist_FB)
-    deallocate(InvDLonDist_FB)
-    deallocate(dLatDist_GB)
-    deallocate(InvDLatDist_GB)
-    deallocate(dLatDist_FB)
-    deallocate(InvDLatDist_FB)
+    if (.not. allocated(Altitude_GB)) RETURN
+    deallocate(Unused_B)
     deallocate(Altitude_GB)
     deallocate(dAlt_GB)
     deallocate(RadialDistance_GB)
@@ -344,6 +455,26 @@ contains
     deallocate(PhotoEFluxU)
     deallocate(PhotoEFluxD)
     deallocate(PhotoEFluxTotal)
+    ! Missing from the original clean-up list:
+    deallocate(sinDipAngle)
+    deallocate(MagnetosphericPotential)
+    deallocate(DynamoPotential)
+    deallocate(DivIVelocity)
+    deallocate(IVelocityPar)
+    deallocate(IVelocityPerp)
+    ! Formerly static arrays:
+    deallocate(Altzero, VTEC)
+    deallocate(SurfaceAlbedo, SurfaceTemp, SubsurfaceTemp, tinertia, &
+               dSubsurfaceTemp, dSurfaceTemp)
+    deallocate(ViscCoef, ViscCoefS, MeanIonMass, MeanMajorMass, e_gyro, i_gyro)
+    deallocate(Collisions, IonCollisions, MLT)
+    deallocate(IonDrag, Viscosity, VerticalViscosityS, VerticalIonDrag)
+    deallocate(ExB, EField)
+    deallocate(ElectronEnergyFluxDiffuse, ElectronAverageEnergyDiffuse, &
+               ElectronEnergyFluxMono, ElectronAverageEnergyMono, &
+               ElectronEnergyFluxWave, ElectronAverageEnergyWave, &
+               IonEnergyFlux, IonAverageEnergy)
+    deallocate(TempUnit, LocalTime)
   end subroutine clean_mod_gitm
   !=========================================================================
 end module ModGITM

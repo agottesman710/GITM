@@ -6,7 +6,7 @@ subroutine init_get_potential
   use ModGITM
   use ModTime
   use ModInputs
-  use ModIE
+  use ModIEGITM
   use ModErrors
   use ModElectrodynamics, only: IEModel_
 
@@ -89,11 +89,50 @@ subroutine init_get_potential
   if (IEModel_%iAurora_ /= iFRE_ .and. IEModel_%iAurora_ /= iFTA_ .and. NormalizeAuroraToHP) &
     call raise_warning("You probably should not be normalizing aurora with non-FRE models")
 
+  if (iProc == 0) then
+    if ((IEModel_%iAurora_ == iSwmfAur_) .and. &
+        (.not. (UseWaveAurora .or. UseMonoAurora))) &
+      call raise_warning( &
+      "Using SWMF-coupled aurora, but only e- diffuse! Maybe change #AURORATYPES?")
+
+    if (IEModel_%iAurora_ == iSwmfSpec_) then
+      ! Options for SWMF Spectrum aurora
+      if (.not. UseWaveAurora) &
+        call raise_warning("SWMFSpec does not include wave precip. "// &
+                           "Running without wave aurora is not recommended!")
+      if (UseDiffuseAurora) &
+        call raise_warning("SWMFSpec includes e- diffuse precip. "// &
+                           "Recommend setting UseDiffuseAurora=False")
+      if (UseMonoAurora) &
+        call raise_warning("SWMFSpec includes e- monoenergetic precip. "// &
+                           "Recommend setting UseMonoAurora=False")
+      if (UseIonAurora) &
+        call raise_warning("SWMFSpec includes Ion/Hyd precip. "// &
+                           "Recommend setting UseIonAurora=False")
+    endif
+  endif
+
   if (cPlanet == "Earth") then
     if (IEModel_%iAurora_ == iZero_) &
       call raise_warning("!!!! Warning!!!! Running on Earth with no aurora!!! ")
     if (IEModel_%iEfield_ == iZero_) &
       call raise_warning("!!!! Warning!!!! Running on Earth with no high latitude potential!!! ")
+  endif
+
+  ! The SWMF aurora (from IE) is zero until the first coupling and can be
+  ! zero for a while after it (CIMI): do not stop on zero aurora then.
+  ! Done on all processors.
+  if ((IEModel_%iAurora_ == iSwmfSpec_) .or. (IEModel_%iAurora_ == iSwmfAur_)) then
+    if (.not. AllowAurWODiffuse) then
+      AllowAurWODiffuse = .true. ! This is used in aurora
+      if (iProc == 0) &
+        call raise_warning("Overriding user inputs, setting AllowAurWODiffuse=True")
+    endif
+    if (doStopIfNoAurora) then
+      doStopIfNoAurora = .false.
+      if (iProc == 0) &
+        call raise_warning("Overriding user inputs, setting doStopIfNoAurora=False")
+    endif
   endif
 
   ! Initialize the grid:
@@ -121,20 +160,29 @@ subroutine get_potential(iBlock)
   use ModElectrodynamics, only: IEModel_, DynamoSolveLatBound
   use ModIndicesInterfaces
   use ModMpi
+  use ModSources, only: eSpectralFlux, iSpectralFlux
 
   implicit none
 
   integer, intent(in) :: iBlock
 
   integer :: iError, iLat, iLon, iAlt, iPot, nPot, iDir, nDir = 1
+  integer :: jBlock
   logical :: IsFirstTime = .true.
-  logical :: IsFirstPotential(nBlocksMax) = .true.
-  logical :: IsFirstAurora(nBlocksMax) = .true.
+  logical, allocatable, save :: IsFirstPotential(:)  ! (nBlocksMax)
+  logical, allocatable, save :: IsFirstAurora(:)     ! (nBlocksMax)
+  integer :: iLastGrid = 0
+  ! Aurora maxima of the blocks refreshed in the current call sequence
+  ! (1 diffuse, 2 wave, 3 mono, 4 ion, 5 spectrum); checked by
+  ! get_potential(0).
+  integer, parameter :: nAuroraMax = 5
+  real, allocatable, save :: AuroraMax_IB(:, :)       ! (nAuroraMax, nBlocksMax)
+  logical, allocatable, save :: IsAuroraRefreshed_B(:) ! (nBlocksMax)
+  real :: AuroraMax_I(nAuroraMax + 1)
   real :: mP, dis, TempWeight
   real :: LocalSumDiffPot, MeanDiffPot, LatBoundNow
   real :: PotentialMin_North, PotentialMin_South
   real :: PotentialMax_North, PotentialMax_South
-  real :: maxEnergyFlux
 
   real, dimension(-1:nLons + 2, -1:nLats + 2) :: TempPotential2d
   real, dimension(-1:nLons + 2, -1:nLats + 2, 2) :: TempPotential, AMIEPotential
@@ -148,14 +196,117 @@ subroutine get_potential(iBlock)
   call start_timing("get_potential")
   call report("get_potential", 2)
 
+  if (.not. allocated(IsFirstPotential)) then
+    allocate(IsFirstPotential(nBlocksMax), IsFirstAurora(nBlocksMax), &
+             AuroraMax_IB(nAuroraMax, nBlocksMax), IsAuroraRefreshed_B(nBlocksMax))
+    IsFirstPotential = .true.
+    IsFirstAurora = .true.
+    AuroraMax_IB = 0.0
+    IsAuroraRefreshed_B = .false.
+  endif
+
   iError = 0
 
   if (index(cPlanet, "Earth") == 0) then
 
     potential = 0.0
-    ElectronEnergyFluxDiffuse = 0.0001
+    ! Constant for every block (as before the transposition, when the array
+    ! had no block index): initialize.f90 calls get_potential(1) only, and the
+    ! t=0 output must see 0.0001 in all blocks.
+    ElectronEnergyFluxDiffuse(:, :, :) = 0.0001
     return
 
+  endif
+
+  ! After AMR changed the grid every block refreshes its potential and aurora
+  if (iLastGrid /= iNewGrid) then
+    IsFirstPotential = .true.
+    IsFirstAurora = .true.
+    iLastGrid = iNewGrid
+  endif
+
+  ! get_potential(0): the reductions over all blocks, called by every
+  ! processor after its block loop (also by processors without blocks), so
+  ! that every processor makes the same collective calls and the results do
+  ! not depend on the number of blocks per processor.
+  if (iBlock == 0) then
+
+    ! The cross polar cap potential: the extremes over every local block,
+    ! reduced across processors.
+
+    ! Same per-processor semantics as the single-block code: 0 if no local
+    ! block qualifies, otherwise the extreme over the qualifying blocks.
+    PotentialMax_North = -huge(1.0)
+    PotentialMin_North = huge(1.0)
+    PotentialMax_South = -huge(1.0)
+    PotentialMin_South = huge(1.0)
+
+    do jBlock = 1, nBlocks
+      if (Unused_B(jBlock)) cycle
+      if (maxval(Mlatitude(:, :, :, jBlock)) > 45.0) then
+        PotentialMax_North = max(PotentialMax_North, &
+                                 maxval(MagnetosphericPotential(:, :, :, jBlock))/1000.0)
+        PotentialMin_North = min(PotentialMin_North, &
+                                 minval(MagnetosphericPotential(:, :, :, jBlock))/1000.0)
+      endif
+      if (minval(Mlatitude(:, :, :, jBlock)) < -45.0) then
+        PotentialMax_South = max(PotentialMax_South, &
+                                 maxval(MagnetosphericPotential(:, :, :, jBlock))/1000.0)
+        PotentialMin_South = min(PotentialMin_South, &
+                                 minval(MagnetosphericPotential(:, :, :, jBlock))/1000.0)
+      endif
+    enddo
+    if (PotentialMax_North == -huge(1.0)) PotentialMax_North = 0.0
+    if (PotentialMin_North == huge(1.0)) PotentialMin_North = 0.0
+    if (PotentialMax_South == -huge(1.0)) PotentialMax_South = 0.0
+    if (PotentialMin_South == huge(1.0)) PotentialMin_South = 0.0
+
+    call get_min_value_across_pes(PotentialMin_North)
+    call get_max_value_across_pes(PotentialMax_North)
+    call get_min_value_across_pes(PotentialMin_South)
+    call get_max_value_across_pes(PotentialMax_South)
+
+    ! Volt -> kV
+    CPCPn = (PotentialMax_North - PotentialMin_North)
+    CPCPs = (PotentialMax_South - PotentialMin_South)
+
+    if (iDebugLevel >= 1) &
+      write(*, *) "==> CPC Potential (North, South): ", CPCPn, CPCPs
+
+    if ((CPCPn == 0) .and. (CPCPs == 0)) then
+      if (doStopIfNoPotential) then
+        call set_error("CPCP is zero and model is not zero! Must Stop!")
+        call report_errors
+        call stop_gitm("Stopping in get_potential")
+      endif
+    endif
+
+    ! Stop if a requested aurora is zero everywhere. The aurora is refreshed
+    ! in the same call sequence on every processor, so the check runs only
+    ! then.
+    AuroraMax_I = 0.0
+    do jBlock = 1, nBlocks
+      if (.not. IsAuroraRefreshed_B(jBlock)) cycle
+      AuroraMax_I(1:nAuroraMax) = &
+        max(AuroraMax_I(1:nAuroraMax), AuroraMax_IB(:, jBlock))
+      AuroraMax_I(nAuroraMax + 1) = 1.0
+    enddo
+    IsAuroraRefreshed_B = .false.
+    call MPI_ALLREDUCE(MPI_IN_PLACE, AuroraMax_I, nAuroraMax + 1, MPI_REAL, &
+                       MPI_MAX, iCommGITM, iError)
+    if (AuroraMax_I(nAuroraMax + 1) > 0.0 .and. doStopIfNoAurora) then
+      if (AuroraMax_I(1) == 0 .and. UseDiffuseAurora) &
+        call stop_no_aurora("Diffuse")
+      if (AuroraMax_I(2) == 0 .and. UseWaveAurora) call stop_no_aurora("Wave")
+      if (AuroraMax_I(3) == 0 .and. UseMonoAurora) call stop_no_aurora("Mono")
+      if (AuroraMax_I(4) == 0 .and. UseIonAurora) call stop_no_aurora("Ion")
+      ! CIMI gives no precipitation for the first few iterations
+      if (AuroraMax_I(5) == 0 .and. UseSpectrumAurora) &
+        call stop_no_aurora("Spectrum")
+    endif
+
+    call end_timing("get_potential")
+    RETURN
   endif
 
   ! Grid might be reset by calc_electrodynamics
@@ -171,12 +322,12 @@ subroutine get_potential(iBlock)
     call set_ie_indices(IEModel_, CurrentTime)
 
     Potential(:, :, :, iBlock) = 0.0
-    DynamoPotential = 0.0
+    DynamoPotential(:, :, :, iBlock) = 0.0
     do iAlt = -1, nAlts + 2
 
       call iemodel_%grid( &
-        MLT(-1:nLons + 2, -1:nLats + 2, iAlt), &
-        MLatitude(-1:nLons + 2, -1:nLats + 2, iAlt, iBlock))
+        MLT(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock), &
+        MLatitude(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock))
 
       if (.not. isOk) then
         call set_error("Error in routine get_potential (SetGrid):")
@@ -192,7 +343,7 @@ subroutine get_potential(iBlock)
 
       call iemodel_%get_potential(TempPotential2d)
       TempPotential(:, :, 1) = TempPotential2d
-      MagnetosphericPotential(:, :, iAlt) = TempPotential2d
+      MagnetosphericPotential(iAlt, :, :, iBlock) = TempPotential2d
 
       if (.not. isOk) then
         call set_error("Error in routine get_potential (getting potential):")
@@ -205,9 +356,9 @@ subroutine get_potential(iBlock)
       if (UseDynamo .and. .not. Is1D) then
         dynamo = 0.0
         call get_dynamo_potential( &
-          MLongitude(-1:nLons + 2, -1:nLats + 2, iAlt, iBlock), &
-          MLatitude(-1:nLons + 2, -1:nLats + 2, iAlt, iBlock), dynamo)
-        DynamoPotential(:, :, iAlt) = dynamo
+          MLongitude(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock), &
+          MLatitude(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock), dynamo)
+        DynamoPotential(iAlt, :, :, iBlock) = dynamo
 
         ! Set latitude boundary between region of high lat convection
         ! and region of neutral wind dyanmo based on if SWMF potential
@@ -228,11 +379,11 @@ subroutine get_potential(iBlock)
           ! Latitude blend: linearly ramp from convection to dynamo over a
           ! 20 deg band equatorward of LatBoundNow.
           do iDir = 1, nDir
-            do iLon = -1, nLons + 2
-              do iLat = -1, nLats + 2
-                if (abs(MLatitude(iLon, iLat, iAlt, iBlock)) < LatBoundNow) then
+            do iLat = -1, nLats + 2
+              do iLon = -1, nLons + 2
+                if (abs(MLatitude(iAlt, iLon, iLat, iBlock)) < LatBoundNow) then
                   dis = (LatBoundNow - &
-                         abs(MLatitude(iLon, iLat, iAlt, iBlock)))/20.0
+                         abs(MLatitude(iAlt, iLon, iLat, iBlock)))/20.0
                   if (dis > 1.0) then
                     TempPotential(iLon, iLat, iDir) = dynamo(iLon, iLat)
                   else
@@ -254,11 +405,11 @@ subroutine get_potential(iBlock)
 
       endif
 
-      Potential(:, :, iAlt, iBlock) = TempPotential(:, :, 1)
+      Potential(iAlt, :, :, iBlock) = TempPotential(:, :, 1)
       if (UseTwoAMIEPotentials) then
-        PotentialY(:, :, iAlt, iBlock) = TempPotential(:, :, 2)
+        PotentialY(iAlt, :, :, iBlock) = TempPotential(:, :, 2)
       else
-        PotentialY(:, :, iAlt, iBlock) = Potential(:, :, iAlt, iBlock)
+        PotentialY(iAlt, :, :, iBlock) = Potential(iAlt, :, :, iBlock)
       endif
 
       !----------------------------------------------
@@ -266,7 +417,7 @@ subroutine get_potential(iBlock)
 
       if (iAlt == 1) then
 
-        UserData2d(1:nLons, 1:nLats, 1, 1, iBlock) = &
+        UserData2d(1, 1:nLons, 1:nLats, 1, iBlock) = &
           TempPotential(1:nLons, 1:nLats, 1)/1000.0
       endif
 
@@ -274,40 +425,6 @@ subroutine get_potential(iBlock)
 
     IsFirstPotential(iBlock) = .false.
 
-  endif
-
-  PotentialMax_North = 0.0
-  PotentialMin_North = 0.0
-  PotentialMax_South = 0.0
-  PotentialMin_South = 0.0
-
-  if (maxval(Mlatitude(:, :, :, iBlock)) > 45.0) then
-    PotentialMax_North = maxval(MagnetosphericPotential(:, :, :))/1000.0
-    PotentialMin_North = minval(MagnetosphericPotential(:, :, :))/1000.0
-  endif
-  if (minval(Mlatitude(:, :, :, iBlock)) < -45.0) then
-    PotentialMax_South = maxval(MagnetosphericPotential(:, :, :))/1000.0
-    PotentialMin_South = minval(MagnetosphericPotential(:, :, :))/1000.0
-  endif
-
-  call get_min_value_across_pes(PotentialMin_North)
-  call get_max_value_across_pes(PotentialMax_North)
-  call get_min_value_across_pes(PotentialMin_South)
-  call get_max_value_across_pes(PotentialMax_South)
-
-  ! Volt -> kV
-  CPCPn = (PotentialMax_North - PotentialMin_North)
-  CPCPs = (PotentialMax_South - PotentialMin_South)
-
-  if (iDebugLevel >= 1) &
-    write(*, *) "==> CPC Potential (North, South): ", CPCPn, CPCPs
-
-  if ((CPCPn == 0) .and. (CPCPs == 0)) then
-    if (doStopIfNoPotential) then
-      call set_error("CPCP is zero and model is not zero! Must Stop!")
-      call report_errors
-      call stop_gitm("Stopping in get_potential")
-    endif
   endif
 
   ! -----------------------------------------------------
@@ -326,98 +443,97 @@ subroutine get_potential(iBlock)
     iAlt = iAltIERef
 
     call iemodel_%grid( &
-      MLT(-1:nLons + 2, -1:nLats + 2, iAlt), &
-      MLatitude(-1:nLons + 2, -1:nLats + 2, iAlt, iBlock))
+      MLT(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock), &
+      MLatitude(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock))
 
-    ElectronEnergyFluxDiffuse = 0.0
-    ElectronEnergyFluxWave = 0.0
-    ElectronEnergyFluxMono = 0.0
-    IonEnergyFlux = 0.0
-    ElectronAverageEnergyWave = 3.0
-    ElectronAverageEnergyDiffuse = 3.0
-    ElectronAverageEnergyMono = 10.0
-    IonAverageEnergy = 10.0
+    ElectronEnergyFluxDiffuse(:, :, iBlock) = 0.0
+    ElectronEnergyFluxWave(:, :, iBlock) = 0.0
+    ElectronEnergyFluxMono(:, :, iBlock) = 0.0
+    IonEnergyFlux(:, :, iBlock) = 0.0
+    ElectronAverageEnergyWave(:, :, iBlock) = 3.0
+    ElectronAverageEnergyDiffuse(:, :, iBlock) = 3.0
+    ElectronAverageEnergyMono(:, :, iBlock) = 10.0
+    IonAverageEnergy(:, :, iBlock) = 10.0
 
-    ! We get the diffuse aurora always, since it *should* always be done.
-    ! Inside the aurora subroutine we check if the user wants to use it or not.
-    call ieModel_%get_aurora(ElectronEnergyFluxDiffuse, ElectronAverageEnergyDiffuse)
+    IsAuroraRefreshed_B(iBlock) = .true.
+    AuroraMax_IB(:, iBlock) = 0.0
 
-    if (.not. isOk) then
-      call set_error("Error in routine get_potential (getting aurora):")
-      call report_errors
-      call stop_gitm("Stopping in get_potential")
+    ! The full precipitation spectrum (SWMF), used in aurora
+    if (UseSpectrumAurora) then
+      call IEModel_%get_aurora_spectrum(eSpectralFlux(:, :, :, iBlock), &
+                                        iSpectralFlux(:, :, :, iBlock))
+      where (eSpectralFlux(:, :, :, iBlock) < 0.) &
+        eSpectralFlux(:, :, :, iBlock) = 0.
+      where (iSpectralFlux(:, :, :, iBlock) < 0.) &
+        iSpectralFlux(:, :, :, iBlock) = 0.
+      ! Checked over all blocks after the last block:
+      AuroraMax_IB(5, iBlock) = maxval(eSpectralFlux(:, :, :, iBlock))
     endif
 
-    ! Sometimes, in AMIE, things get messed up in the Average energy,
-    ! so go through and fix some of these (Also checked in aurora.f90.)
-    if (iDebugLevel > 1) then
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-          if (ElectronAverageEnergyDiffuse(iLon, iLat) < 0.0) then
-            ElectronAverageEnergyDiffuse(iLon, iLat) = 0.1
-            write(*, *) "ave e i,j Negative : ", iLon, iLat, &
-              ElectronAverageEnergyDiffuse(iLon, iLat)
-          endif
-          if (ElectronAverageEnergyDiffuse(iLon, iLat) > 100.0) then
-            write(*, *) "ave e i,j Positive : ", iLon, iLat, &
-              ElectronAverageEnergyDiffuse(iLon, iLat)
-            ElectronAverageEnergyDiffuse(iLon, iLat) = 0.1
-          endif
+    if (UseDiffuseAurora) then
+      ! The diffuse electron aurora (#AURORATYPES UseDiffuseAurora, on by
+      ! default; the SWMF spectrum aurora includes it)
+      call ieModel_%get_aurora(ElectronEnergyFluxDiffuse(:, :, iBlock), &
+                               ElectronAverageEnergyDiffuse(:, :, iBlock))
+
+      if (.not. isOk) then
+        call set_error("Error in routine get_potential (getting aurora):")
+        call report_errors
+        call stop_gitm("Stopping in get_potential")
+      endif
+
+      ! Sometimes, in AMIE, things get messed up in the Average energy,
+      ! so go through and fix some of these (Also checked in aurora.f90.)
+      if (iDebugLevel > 1) then
+        do iLat = -1, nLats + 2
+          do iLon = -1, nLons + 2
+            if (ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) < 0.0) then
+              ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) = 0.1
+              write(*, *) "ave e i,j Negative : ", iLon, iLat, &
+                ElectronAverageEnergyDiffuse(iLon, iLat, iBlock)
+            endif
+            if (ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) > 100.0) then
+              write(*, *) "ave e i,j Positive : ", iLon, iLat, &
+                ElectronAverageEnergyDiffuse(iLon, iLat, iBlock)
+              ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) = 0.1
+            endif
+          enddo
         enddo
-      enddo
-    endif
+      endif
 
-    ! Check to see if there is any Diffuse aurora and stop if there is none:
-    maxEnergyFlux = maxval(ElectronEnergyFluxDiffuse)
-    call get_max_value_across_pes(maxEnergyFlux)
-    if ((maxEnergyFlux == 0) .and. (doStopIfNoAurora)) then
-      call set_error("Wave Aurora is zero and it was requested! Must Stop!")
-      call report_errors
-      call stop_gitm("Stopping in get_potential")
-    endif
+      ! Check to see if there is any Diffuse aurora and stop if there is none:
+      ! (checked over all blocks after the last block, see below)
+      AuroraMax_IB(1, iBlock) = maxval(ElectronEnergyFluxDiffuse(:, :, iBlock))
 
-    ! Adjust the Average Energy of the Diffuse Aurora, if desired:
-    if (iDebugLevel > 1) write(*, *) '=> Adjusting average energy of the aurora : ', AveEFactor
-    ElectronAverageEnergyDiffuse = ElectronAverageEnergyDiffuse*AveEFactor
+      ! Adjust the Average Energy of the Diffuse Aurora, if desired:
+      if (iDebugLevel > 1) write(*, *) '=> Adjusting average energy of the aurora : ', AveEFactor
+      ElectronAverageEnergyDiffuse(:, :, iBlock) = &
+        ElectronAverageEnergyDiffuse(:, :, iBlock)*AveEFactor
+    endif
 
     ! -----------------------------
     ! Ion, Wave- & Mono- aurora
     ! -----------------------------
 
     if (UseWaveAurora) then
-      call IEModel_%get_electron_wave_aurora(ElectronEnergyFluxWave, ElectronAverageEnergyWave)
-      ! Check to see if there is any aurora:
-      maxEnergyFlux = maxval(ElectronEnergyFluxWave)
-      call get_max_value_across_pes(maxEnergyFlux)
-      if (maxEnergyFlux == 0) then
-        call set_error("Wave Aurora is zero and it was requested! Must Stop!")
-        call report_errors
-        call stop_gitm("Stopping in get_potential")
-      endif
+      call IEModel_%get_electron_wave_aurora(ElectronEnergyFluxWave(:, :, iBlock), &
+                                             ElectronAverageEnergyWave(:, :, iBlock))
+      ! Checked over all blocks after the last block:
+      AuroraMax_IB(2, iBlock) = maxval(ElectronEnergyFluxWave(:, :, iBlock))
     endif
 
     if (UseMonoAurora) then
-      call IEModel_%get_electron_mono_aurora(ElectronEnergyFluxMono, ElectronAverageEnergyMono)
-      ! Check to see if there is any aurora:
-      maxEnergyFlux = maxval(ElectronEnergyFluxMono)
-      call get_max_value_across_pes(maxEnergyFlux)
-      if (maxEnergyFlux == 0) then
-        call set_error("Mono Aurora is zero and it was requested! Must Stop!")
-        call report_errors
-        call stop_gitm("Stopping in get_potential")
-      endif
+      call IEModel_%get_electron_mono_aurora(ElectronEnergyFluxMono(:, :, iBlock), &
+                                             ElectronAverageEnergyMono(:, :, iBlock))
+      ! Checked over all blocks after the last block:
+      AuroraMax_IB(3, iBlock) = maxval(ElectronEnergyFluxMono(:, :, iBlock))
     endif
 
     if (UseIonAurora) then
-      call IEModel_%get_ion_diffuse_aurora(IonEnergyFlux, IonAverageEnergy)
-      ! Check to see if there is any aurora:
-      maxEnergyFlux = maxval(IonEnergyFlux)
-      call get_max_value_across_pes(maxEnergyFlux)
-      if (maxEnergyFlux == 0) then
-        call set_error("Ion Aurora is zero and it was requested! Must Stop!")
-        call report_errors
-        call stop_gitm("Stopping in get_potential")
-      endif
+      call IEModel_%get_ion_diffuse_aurora(IonEnergyFlux(:, :, iBlock), &
+                                           IonAverageEnergy(:, :, iBlock))
+      ! Checked over all blocks after the last block:
+      AuroraMax_IB(4, iBlock) = maxval(IonEnergyFlux(:, :, iBlock))
     endif
 
     ! -----------------------------
@@ -426,11 +542,11 @@ subroutine get_potential(iBlock)
 
     if (UseCusp) then
 
-      lats = abs(MLatitude(-1:nLons + 2, -1:nLats + 2, iAlt, iBlock))
+      lats = abs(MLatitude(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock))
 
       if (maxval(lats) > 50) then
 
-        mlts = mod(MLT(-1:nLons + 2, -1:nLats + 2, iAlt) + 24.0, 24.0)
+        mlts = mod(MLT(iAlt, -1:nLons + 2, -1:nLats + 2, iBlock) + 24.0, 24.0)
 
         by = iemodel_%needImfBy
         bz = iemodel_%needImfBz
@@ -467,8 +583,8 @@ subroutine get_potential(iBlock)
         do iLat = -1, nLats + 2
           do iLon = -1, nLons + 2
             if (EFlux(iLon, iLat) > 0.1) then
-              ElectronEnergyFluxDiffuse(iLon, iLat) = EFlux(iLon, iLat)
-              ElectronAverageEnergyDiffuse(iLon, iLat) = CuspAveE
+              ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) = EFlux(iLon, iLat)
+              ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) = CuspAveE
             endif
           enddo
         enddo
@@ -479,8 +595,8 @@ subroutine get_potential(iBlock)
 
     if (iDebugLevel > 0) &
       write(*, *) "==> Max, electron_ave_ene : ", &
-      maxval(ElectronAverageEnergyDiffuse), &
-      maxval(ElectronEnergyFluxDiffuse)
+      maxval(ElectronAverageEnergyDiffuse(:, :, iBlock)), &
+      maxval(ElectronEnergyFluxDiffuse(:, :, iBlock))
 
     IsFirstAurora(iBlock) = .false.
 
@@ -503,9 +619,9 @@ subroutine get_potential(iBlock)
     do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
         if (polarCap(iLon, iLat) > 0 .and. &
-            ElectronEnergyFluxDiffuse(iLon, iLat) < 0.1) then
-          ElectronEnergyFluxDiffuse(iLon, iLat) = polarRainEFlux
-          ElectronAverageEnergyDiffuse(iLon, iLat) = polarRainAveE
+            ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) < 0.1) then
+          ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) = polarRainEFlux
+          ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) = polarRainAveE
         endif
       enddo
     enddo
@@ -514,6 +630,16 @@ subroutine get_potential(iBlock)
 
   call end_timing("get_potential")
 
+contains
+  !==========================================================================
+  subroutine stop_no_aurora(NameAurora)
+    character(len=*), intent(in) :: NameAurora
+    !------------------------------------------------------------------------
+    call set_error(NameAurora//" Aurora is zero and it was requested! Must Stop!")
+    call report_errors
+    call stop_gitm("Stopping in get_potential")
+  end subroutine stop_no_aurora
+  !==========================================================================
 end subroutine get_potential
 
 subroutine get_dynamo_potential(lons, lats, pot)
@@ -537,8 +663,8 @@ subroutine get_dynamo_potential(lons, lats, pot)
 
   IsFound = .false.
 
-  do iLon = -1, nLons + 2
-    do iLat = -1, nLats + 2
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
 
       LatIn = lats(iLon, iLat)
       LonIn = mod(lons(iLon, iLat) + 360.0, 360.0)
@@ -625,7 +751,7 @@ subroutine set_ie_indices(IEModel_, TimeIn)
 
   use ModKind
   use ModIndicesInterfaces
-  use ModIE, only: ieModel
+  use ModIEGITM, only: ieModel
   ! use ModElectrodynamics, only: ieModel_
   use ModErrors
   use ModTime, only: EndTime !could pull current time too, but better to be explicit

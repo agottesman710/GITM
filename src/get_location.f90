@@ -50,43 +50,48 @@
 subroutine LocationIndex(LonFind, LatFind, iiBlock, iiLon, iiLat, rLon, rLat)
 
   use ModGITM
+  use ModGitmGeometry, only: CoordJ_GB, CoordK_GB, lonlat_to_coord
 
   real, intent(in) :: LonFind, LatFind
   integer, intent(out) :: iiBlock, iiLon, iiLat
   real, intent(out) :: rLon, rLat
 
   integer iBlock, iLon, iLat
+  real :: CoordJFind, CoordKFind
+
+  call lonlat_to_coord(LonFind, LatFind, CoordJFind, CoordKFind)
 
   iiBlock = -1
   iiLon = -1
   iiLat = -1
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
 
-    if ((Longitude(0, iBlock) + Longitude(1, iBlock))/2 <= LonFind .and. &
-        (Longitude(nLons, iBlock) + Longitude(nLons + 1, iBlock))/2 > LonFind) then
+    if ((CoordJ_GB(0, iBlock) + CoordJ_GB(1, iBlock))/2 <= CoordJFind .and. &
+        (CoordJ_GB(nLons, iBlock) + CoordJ_GB(nLons + 1, iBlock))/2 > CoordJFind) then
 
-      if ((Latitude(0, iBlock) + Latitude(1, iBlock))/2 <= LatFind .and. &
-          (Latitude(nLats, iBlock) + Latitude(nLats + 1, iBlock))/2 > LatFind) then
+      if ((CoordK_GB(0, iBlock) + CoordK_GB(1, iBlock))/2 <= CoordKFind .and. &
+          (CoordK_GB(nLats, iBlock) + CoordK_GB(nLats + 1, iBlock))/2 > CoordKFind) then
 
         iiBlock = iBlock
 
         do iLon = 0, nLons
-          if (Longitude(iLon, iBlock) <= LonFind .and. &
-              Longitude(iLon + 1, iBlock) > LonFind) then
+          if (CoordJ_GB(iLon, iBlock) <= CoordJFind .and. &
+              CoordJ_GB(iLon + 1, iBlock) > CoordJFind) then
             iiLon = iLon
-            rLon = 1.0 - (LonFind - Longitude(iLon, iBlock))/ &
-                   (Longitude(iLon + 1, iBlock) - Longitude(iLon, iBlock))
+            rLon = 1.0 - (CoordJFind - CoordJ_GB(iLon, iBlock))/ &
+                   (CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon, iBlock))
             exit
           endif
         enddo
 
         do iLat = 0, nLats
-          if (Latitude(iLat, iBlock) <= LatFind .and. &
-              Latitude(iLat + 1, iBlock) > LatFind) then
+          if (CoordK_GB(iLat, iBlock) <= CoordKFind .and. &
+              CoordK_GB(iLat + 1, iBlock) > CoordKFind) then
             iiLat = iLat
-            rLat = 1.0 - (LatFind - Latitude(iLat, iBlock))/ &
-                   (Latitude(iLat + 1, iBlock) - Latitude(iLat, iBlock))
+            rLat = 1.0 - (CoordKFind - CoordK_GB(iLat, iBlock))/ &
+                   (CoordK_GB(iLat + 1, iBlock) - CoordK_GB(iLat, iBlock))
             exit
           endif
         enddo
@@ -103,6 +108,7 @@ end subroutine LocationIndex
 subroutine BlockLocationIndex(LonFind, LatFind, iBlock, iiLon, iiLat, rLon, rLat)
 
   use ModGITM
+  use ModGitmGeometry, only: CoordJ_GB, CoordK_GB, lonlat_to_coord
 
   real, intent(in) :: LonFind, LatFind
   integer, intent(in) :: iBlock
@@ -110,34 +116,37 @@ subroutine BlockLocationIndex(LonFind, LatFind, iBlock, iiLon, iiLat, rLon, rLat
   real, intent(out) :: rLon, rLat
 
   integer iLon, iLat
+  real :: CoordJFind, CoordKFind
+
+  call lonlat_to_coord(LonFind, LatFind, CoordJFind, CoordKFind)
 
   iiLon = -1
   iiLat = -1
   rLon = -1.0
   rLat = -1.0
 
-  if ((Longitude(0, iBlock) + Longitude(1, iBlock))/2 <= LonFind .and. &
-      (Longitude(nLons, iBlock) + Longitude(nLons + 1, iBlock))/2 > LonFind) then
+  if ((CoordJ_GB(0, iBlock) + CoordJ_GB(1, iBlock))/2 <= CoordJFind .and. &
+      (CoordJ_GB(nLons, iBlock) + CoordJ_GB(nLons + 1, iBlock))/2 > CoordJFind) then
 
-    if ((Latitude(0, iBlock) + Latitude(1, iBlock))/2 <= LatFind .and. &
-        (Latitude(nLats, iBlock) + Latitude(nLats + 1, iBlock))/2 > LatFind) then
+    if ((CoordK_GB(0, iBlock) + CoordK_GB(1, iBlock))/2 <= CoordKFind .and. &
+        (CoordK_GB(nLats, iBlock) + CoordK_GB(nLats + 1, iBlock))/2 > CoordKFind) then
 
       do iLon = 0, nLons
-        if (Longitude(iLon, iBlock) <= LonFind .and. &
-            Longitude(iLon + 1, iBlock) > LonFind) then
+        if (CoordJ_GB(iLon, iBlock) <= CoordJFind .and. &
+            CoordJ_GB(iLon + 1, iBlock) > CoordJFind) then
           iiLon = iLon
-          rLon = 1.0 - (LonFind - Longitude(iLon, iBlock))/ &
-                 (Longitude(iLon + 1, iBlock) - Longitude(iLon, iBlock))
+          rLon = 1.0 - (CoordJFind - CoordJ_GB(iLon, iBlock))/ &
+                 (CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon, iBlock))
           exit
         endif
       enddo
 
       do iLat = 0, nLats
-        if (Latitude(iLat, iBlock) <= LatFind .and. &
-            Latitude(iLat + 1, iBlock) > LatFind) then
+        if (CoordK_GB(iLat, iBlock) <= CoordKFind .and. &
+            CoordK_GB(iLat + 1, iBlock) > CoordKFind) then
           iiLat = iLat
-          rLat = 1.0 - (LatFind - Latitude(iLat, iBlock))/ &
-                 (Latitude(iLat + 1, iBlock) - Latitude(iLat, iBlock))
+          rLat = 1.0 - (CoordKFind - CoordK_GB(iLat, iBlock))/ &
+                 (CoordK_GB(iLat + 1, iBlock) - CoordK_GB(iLat, iBlock))
           exit
         endif
       enddo
@@ -161,12 +170,12 @@ subroutine BlockAltIndex(AltFind, iBlock, iLon, iLat, iAlt, rAlt)
   rAlt = -1.0
 
   do jAlt = 0, nAlts
-    if (Altitude_GB(iLon, iLat, jAlt, iBlock) <= AltFind .and. &
-        Altitude_GB(iLon, iLat, jAlt + 1, iBlock) > AltFind) then
+    if (Altitude_GB(jAlt, iLon, iLat, iBlock) <= AltFind .and. &
+        Altitude_GB(jAlt + 1, iLon, iLat, iBlock) > AltFind) then
       iAlt = jAlt
-      rAlt = 1.0 - (AltFind - Altitude_GB(iLon, iLat, iAlt, iBlock)) &
-             /(Altitude_GB(iLon, iLat, iAlt + 1, iBlock) &
-               - Altitude_GB(iLon, iLat, iAlt, iBlock))
+      rAlt = 1.0 - (AltFind - Altitude_GB(iAlt, iLon, iLat, iBlock)) &
+             /(Altitude_GB(iAlt + 1, iLon, iLat, iBlock) &
+               - Altitude_GB(iAlt, iLon, iLat, iBlock))
       exit
     endif
   enddo

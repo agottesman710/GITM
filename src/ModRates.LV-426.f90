@@ -3,7 +3,7 @@
 
 module ModRates
 
-  use ModGITM, only: nLons, nLats, nAlts
+  use ModGITM, only: nLons, nLats, nAlts, nBlocksMax
 
   implicit none
 
@@ -17,7 +17,8 @@ module ModRates
 
   integer, parameter  :: nRrTempDep = 1
 
-  real :: RrTempDep(nLons, nLats, nAlts, nRrTempInd)
+  ! Stage A: (nAlts, nLons, nLats, nRrTempInd, nBlocksMax), see init_mod_rates
+  real, allocatable :: RrTempDep(:, :, :, :, :)
 
 !    Collision Frequencies
 
@@ -27,7 +28,8 @@ module ModRates
 
   integer, parameter  :: nCf = 3
 
-  real :: Cf(nLons, nLats, nAlts, nCf)
+  ! Stage A: (nAlts, nLons, nLats, nCf, nBlocksMax), see init_mod_rates
+  real, allocatable :: Cf(:, :, :, :, :)
 
 contains
 
@@ -39,4 +41,25 @@ contains
 
   end subroutine set_RrTempInd
 
+  !=========================================================================
+  subroutine init_mod_rates
+
+    ! Allocate the grid arrays (zero-initialized, as the former static
+    ! storage was). Called from init_grid.
+
+    if (allocated(RrTempDep)) RETURN
+    allocate(RrTempDep(nAlts, nLons, nLats, nRrTempInd, nBlocksMax))
+    RrTempDep = 0.0
+    allocate(Cf(nAlts, nLons, nLats, nCf, nBlocksMax))
+    Cf = 0.0
+
+  end subroutine init_mod_rates
+  !=========================================================================
+  subroutine clean_mod_rates
+
+    if (.not. allocated(RrTempDep)) RETURN
+    deallocate(RrTempDep, Cf)
+
+  end subroutine clean_mod_rates
+  !=========================================================================
 end module ModRates

@@ -59,6 +59,13 @@ subroutine get_msis_temperature(lon, lat, alt, t, h)
 
 end subroutine get_msis_temperature
 
+subroutine initialize_msis_routines
+
+  ! Called by get_temperature in init_altitude. Mars has no MSIS to set up:
+  ! get_msis_temperature uses the profile read by init_planet.
+
+end subroutine initialize_msis_routines
+
 subroutine init_msis
 
   use ModPlanet
@@ -82,8 +89,8 @@ subroutine init_msis
   SurfaceAlbedo(:, :, :) = 0.0
 
   do iblock = 1, nblocks
-    do ilon = 1, nlons
-      do ilat = 1, nlats
+    do ilat = 1, nlats
+      do ilon = 1, nlons
         jlat = nint((latitude(ilat, iblock)*180.0/pi + 93.75)/7.5)
         klon = nint((longitude(ilon, iblock)*180.0/pi + 5.0)/10.0)
         SurfaceAlbedo(ilon, ilat, iblock) = dummyalbedo(jlat, klon)
@@ -147,7 +154,7 @@ subroutine init_msis
         do iAlt = iMinIono - 2, nalts + 2
           iialt = max(-1, ialt)
           tempalt = initialAlt
-          altFind = altitude_GB(iLon, iLat, iiAlt, iBlock)/1000.0
+          altFind = altitude_GB(iiAlt, iLon, iLat, iBlock)/1000.0
 
           where (altfind - tempalt .lt. 0) tempalt = -1.0e9
 
@@ -181,16 +188,16 @@ subroutine init_msis
 
             endif
           endif
-          IDensityS(iLon, iLat, iialt, iE_, iBlock) = 10**LogElectronDensity
+          IDensityS(iialt, iLon, iLat, iE_, iBlock) = 10**LogElectronDensity
 
         enddo
 
-        where (IDensityS(iLon, iLat, :, iE_, iBlock) .lt. 1.0) IDensityS(iLon, iLat, :, iE_, iBlock) = 1.0
+        where (IDensityS(:, iLon, iLat, iE_, iBlock) .lt. 1.0) IDensityS(:, iLon, iLat, iE_, iBlock) = 1.0
 
         do iAlt = -1, nalts + 2
           alttemp = newalt
 
-          altFind = altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+          altFind = altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
           where (altfind - alttemp .lt. 0) alttemp = -1.0e9
 
           ialtlow = maxloc(alttemp)
@@ -206,54 +213,54 @@ subroutine init_msis
 
             dalt = (altlow - altFind)*(InNDensityS(ialtlow(1) + 1, :) - inNDensityS(ialtlow(1), :))* &
                    invAltDiff
-            NDensityS(iLon, iLat, ialt, :, iBlock) = inndensitys(ialtlow(1), :) - dalt
+            NDensityS(ialt, iLon, iLat, :, iBlock) = inndensitys(ialtlow(1), :) - dalt
             ralt = (altlow - altFind)*(InTemp(ialtlow(1) + 1) - inTemp(ialtlow(1)))* &
                    invAltDiff
-            Temperature(iLon, iLat, iAlt, iBlock) = InTemp(ialtlow(1)) - ralt
+            Temperature(iAlt, iLon, iLat, iBlock) = InTemp(ialtlow(1)) - ralt
           else
 
             if (altFind .gt. newalt(ninalts)) then
 
               dalt = (altFind - althigh)* &
                      (inndensitys(ialtlow(1) + 1, :) - inndensitys(ialtlow(1), :))*invAltDiff
-              NDensityS(iLon, iLat, ialt, :, iBlock) = Inndensitys(ialtlow(1) + 1, :) + dalt
+              NDensityS(ialt, iLon, iLat, :, iBlock) = Inndensitys(ialtlow(1) + 1, :) + dalt
               ralt = (altFind - althigh)*(InTemp(ialtlow(1) + 1) - inTemp(ialtlow(1)))* &
                      invAltDiff
-              Temperature(iLon, iLat, iAlt, iBlock) = InTemp(ialtlow(1)) + ralt
+              Temperature(iAlt, iLon, iLat, iBlock) = InTemp(ialtlow(1)) + ralt
 
             else
               dalt = (Althigh - altFind)*(inNDensitys(ialtlow(1) + 1, :) - &
                                           Inndensitys(ialtlow(1), :))*invAltDiff
-              NDensityS(iLon, iLat, ialt, :, iBlock) = inNDensityS(ialtlow(1) + 1, :) - dalt
+              NDensityS(ialt, iLon, iLat, :, iBlock) = inNDensityS(ialtlow(1) + 1, :) - dalt
               ralt = (althigh - altFind)*(InTemp(ialtlow(1) + 1) - inTemp(ialtlow(1)))* &
                      invAltDiff
-              Temperature(iLon, iLat, iAlt, iBlock) = InTemp(ialtlow(1)) - ralt
+              Temperature(iAlt, iLon, iLat, iBlock) = InTemp(ialtlow(1)) - ralt
             endif
           endif
 
         enddo
 
-        !           NDensityS(iLon,iLat,-1:nAlts + 2,1:nSpeciesTotal,iBlock) =  1.0
+        !           NDensityS(-1:nAlts+2,iLon,iLat,1:nSpeciesTotal,iBlock) =  1.0
 
         !           do iSpecies = 1, nSpeciesTotal
         !
         !              ! If Mars_input.f90 then *1.0e+06 Converts from cm^-3 to m^-3
         !              ! Do not multiply by 1.0e+06 for MarsAtmosphere.txt - the
         !              ! densities in the file have already been done so
-        !              NDensityS(iLon,iLat,-1:nAlts+2,iSpecies,iBlock) =  &
+        !              NDensityS(-1:nAlts+2,iLon,iLat,iSpecies,iBlock) =  &
         !                   InNDensityS(-1:nAlts+2,iSpecies)!*(1.0e+06)
         !
         !           enddo ! end inner ispecies loop
-!           NDensityS(iLon,iLat,-1:nAlts+2,iN2_,iBlock) = &
-!                NDensityS(iLon,iLat,-1:nAlts+2,iN2_,iBlock) *0.1
-!           NDensityS(iLon,iLat,-1:nAlts+2,iO_,iBlock) = &
-!                NDensityS(iLon,iLat,-1:nAlts+2,iO_,iBlock) *0.1
-!           NDensityS(iLon,iLat,-1:nAlts+2,iAr_,iBlock) = &
-!                NDensityS(iLon,iLat,-1:nAlts+2,iAr_,iBlock) *0.1
-!           NDensityS(iLon,iLat,-1:nAlts+2,iO2_,iBlock) = &
-!                NDensityS(iLon,iLat,-1:nAlts+2,iO2_,iBlock) *0.1
-!           NDensityS(iLon,iLat,-1:nAlts+2,iNO_,iBlock) = &
-!                NDensityS(iLon,iLat,-1:nAlts+2,iNO_,iBlock) *0.1
+!           NDensityS(-1:nAlts+2,iLon,iLat,iN2_,iBlock) = &
+!                NDensityS(-1:nAlts+2,iLon,iLat,iN2_,iBlock) *0.1
+!           NDensityS(-1:nAlts+2,iLon,iLat,iO_,iBlock) = &
+!                NDensityS(-1:nAlts+2,iLon,iLat,iO_,iBlock) *0.1
+!           NDensityS(-1:nAlts+2,iLon,iLat,iAr_,iBlock) = &
+!                NDensityS(-1:nAlts+2,iLon,iLat,iAr_,iBlock) *0.1
+!           NDensityS(-1:nAlts+2,iLon,iLat,iO2_,iBlock) = &
+!                NDensityS(-1:nAlts+2,iLon,iLat,iO2_,iBlock) *0.1
+!           NDensityS(-1:nAlts+2,iLon,iLat,iNO_,iBlock) = &
+!                NDensityS(-1:nAlts+2,iLon,iLat,iNO_,iBlock) *0.1
 
         !\
         ! These first few are from the input file read in earlier
@@ -264,16 +271,16 @@ subroutine init_msis
         ! and adds them up to get the electron density
         !
 
-        !     IDensityS(iLon,iLat,-1:nAlts + 2,ie_,iBlock) = 0.0
+        !     IDensityS(-1:nAlts+2,iLon,iLat,ie_,iBlock) = 0.0
 
         !do iIon = 1, nIons-1
         !
-           !! IDensityS(iLon,iLat,-1:nAlts + 2,iIon,iBlock) =  1.0e6
-        !  IDensityS(iLon,iLat,-1:nAlts + 2,iIon,iBlock) =  1.0
+           !! IDensityS(-1:nAlts+2,iLon,iLat,iIon,iBlock) =  1.0e6
+        !  IDensityS(-1:nAlts+2,iLon,iLat,iIon,iBlock) =  1.0
         !
-        !   IDensityS(iLon,iLat,-1:nAlts + 2,ie_,iBlock) = &
-        !        IDensityS(iLon,iLat,-1:nAlts + 2,ie_,iBlock) + &
-        !        IDensityS(iLon,iLat,-1:nAlts + 2,iIon,iBlock)
+        !   IDensityS(-1:nAlts+2,iLon,iLat,ie_,iBlock) = &
+        !        IDensityS(-1:nAlts+2,iLon,iLat,ie_,iBlock) + &
+        !        IDensityS(-1:nAlts+2,iLon,iLat,iIon,iBlock)
         !
         !enddo ! end inner ispecies loop
 
@@ -298,29 +305,29 @@ subroutine init_msis
     !\
     ! Altitude Ghost Cells
 
-    Temperature(:, :, -1, iBlock) = Temperature(:, :, 1, iBlock)
-    Temperature(:, :, 0, iBlock) = Temperature(:, :, 1, iBlock)
+    Temperature(-1, :, :, iBlock) = Temperature(1, :, :, iBlock)
+    Temperature(0, :, :, iBlock) = Temperature(1, :, :, iBlock)
 
-    Temperature(:, :, nAlts + 1, iBlock) = Temperature(:, :, nAlts, iBlock)
-    Temperature(:, :, nAlts + 2, iBlock) = Temperature(:, :, nAlts, iBlock)
+    Temperature(nAlts + 1, :, :, iBlock) = Temperature(nAlts, :, :, iBlock)
+    Temperature(nAlts + 2, :, :, iBlock) = Temperature(nAlts, :, :, iBlock)
 
     !\
     ! Longitude Ghost Cells
 
-    Temperature(-1, :, :, iBlock) = Temperature(1, :, :, iBlock)
-    Temperature(0, :, :, iBlock) = Temperature(1, :, :, iBlock)
+    Temperature(:, -1, :, iBlock) = Temperature(:, 1, :, iBlock)
+    Temperature(:, 0, :, iBlock) = Temperature(:, 1, :, iBlock)
 
-    Temperature(nLons + 1, :, :, iBlock) = Temperature(nLons, :, :, iBlock)
-    Temperature(nLons + 2, :, :, iBlock) = Temperature(nLons, :, :, iBlock)
+    Temperature(:, nLons + 1, :, iBlock) = Temperature(:, nLons, :, iBlock)
+    Temperature(:, nLons + 2, :, iBlock) = Temperature(:, nLons, :, iBlock)
 
     !\
     ! Latitude Ghost Cells
 
-    Temperature(:, -1, :, iBlock) = Temperature(:, 1, :, iBlock)
-    Temperature(:, 0, :, iBlock) = Temperature(:, 1, :, iBlock)
+    Temperature(:, :, -1, iBlock) = Temperature(:, :, 1, iBlock)
+    Temperature(:, :, 0, iBlock) = Temperature(:, :, 1, iBlock)
 
-    Temperature(:, nLats + 1, :, iBlock) = Temperature(:, nLats, :, iBlock)
-    Temperature(:, nLats + 2, :, iBlock) = Temperature(:, nLats, :, iBlock)
+    Temperature(:, :, nLats + 1, iBlock) = Temperature(:, :, nLats, iBlock)
+    Temperature(:, :, nLats + 2, iBlock) = Temperature(:, :, nLats, iBlock)
 
     !\
     ! Calculating MeanMajorMass -----------------------------
@@ -330,8 +337,8 @@ subroutine init_msis
     ! Initialize MeanMajorMass to 0.0
     !/
     NDensityS = exp(nDensityS)
-    MeanMajorMass(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) = 0.0
-    MeanIonMass(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) = 0.0
+    MeanMajorMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = 0.0
+    MeanIonMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = 0.0
 
     ! Calculate MeanMajorMass -----------------------------
     ! Calculate TempUnit -----------------------------
@@ -340,57 +347,57 @@ subroutine init_msis
       do iLon = -1, nLons + 2
         do iAlt = -1, nAlts + 2
 
-          NDensity(iLon, iLat, iAlt, iBlock) = 0.0
+          NDensity(iAlt, iLon, iLat, iBlock) = 0.0
 
           do iSpecies = 1, nSpeciesTotal
-            NDensity(iLon, iLat, iAlt, iBlock) = &
-              NDensity(iLon, iLat, iAlt, iBlock) + &
-              NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)
+            NDensity(iAlt, iLon, iLat, iBlock) = &
+              NDensity(iAlt, iLon, iLat, iBlock) + &
+              NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)
           enddo
 
           do iSpecies = 1, nSpeciesTotal
-            MeanMajorMass(iLon, iLat, iAlt) = &
-              MeanMajorMass(iLon, iLat, iAlt) + &
-              Mass(iSpecies)*NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)/ &
-              NDensity(iLon, iLat, iAlt, iBlock)
+            MeanMajorMass(iAlt, iLon, iLat, iBlock) = &
+              MeanMajorMass(iAlt, iLon, iLat, iBlock) + &
+              Mass(iSpecies)*NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)/ &
+              NDensity(iAlt, iLon, iLat, iBlock)
           enddo
 
           do iIon = 1, nIons - 1
-            MeanIonMass(iLon, iLat, iAlt) = &
-              MeanIonMass(iLon, iLat, iAlt) + &
-              MassI(iIon)*IDensityS(iLon, iLat, iAlt, iIon, iBlock)/ &
-              IDensityS(iLon, iLat, iAlt, ie_, iBlock)
+            MeanIonMass(iAlt, iLon, iLat, iBlock) = &
+              MeanIonMass(iAlt, iLon, iLat, iBlock) + &
+              MassI(iIon)*IDensityS(iAlt, iLon, iLat, iIon, iBlock)/ &
+              IDensityS(iAlt, iLon, iLat, ie_, iBlock)
           enddo
 
         enddo
       enddo
     enddo
 
-    TempUnit(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) = &
-      MeanMajorMass(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)/ &
+    TempUnit(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = &
+      MeanMajorMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)/ &
       Boltzmanns_Constant
 
 ! More recent data
 
-    NDensityS(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iHe_, iBlock) = &
-      (2.0e-06)*NDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock)
+    NDensityS(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iHe_, iBlock) = &
+      (2.0e-06)*NDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)
 
 ! Previous EUV He observations
-!     NDensityS(-1:nLons+2,-1:nLats+2,-1:nAlts+2,iHe_,iBlock) = &
-!        (0.7e-06)*NDensity(-1:nLons+2,-1:nLats+2,-1:nAlts+2,iBlock)
+!     NDensityS(-1:nAlts+2,-1:nLons+2,-1:nLats+2,iHe_,iBlock) = &
+!        (0.7e-06)*NDensity(-1:nAlts+2,-1:nLons+2,-1:nLats+2,iBlock)
     !\
     ! Initialize Rho to 0.0
     !/
 
-    Rho(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock) = 0.0
+    Rho(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = 0.0
 
-    Temperature(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock) = &
-      Temperature(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock)/ &
-      TempUnit(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)
+    Temperature(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = &
+      Temperature(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)/ &
+      TempUnit(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)
 
-    Rho(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock) = &
-      MeanMajorMass(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)* &
-      NDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock)
+    Rho(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = &
+      MeanMajorMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)* &
+      NDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)
 
     write(*, *) '==> Now Completing Mars Background Composition: END', iBlock
 

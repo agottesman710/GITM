@@ -153,10 +153,10 @@ contains
     endif
 
     ! Store explicit update
-    StateExpl_VC(1:nSpeciesAll) = SpeciesDensity(iLon, iLat, iAlt, :, iBlock) ! After  the solver
+    StateExpl_VC(1:nSpeciesAll) = SpeciesDensity(iAlt, iLon, iLat, :, iBlock) ! After  the solver
 
     ! Put back old values into the implicit variables
-    StateOld_VCB = SpeciesDensityOld(iLon, iLat, iAlt, :, iBlock) ! Before the solver
+    StateOld_VCB = SpeciesDensityOld(iAlt, iLon, iLat, :, iBlock) ! Before the solver
     State_VGB(1:nSpeciesAll) = StateOld_VCB
 
     ! Calculate unperturbed source for right hand side
@@ -167,7 +167,7 @@ contains
 
     Neutrals = State_VGB(1:nSpeciesTotal)
     Ions(1:nIons - 1) = State_VGB(nSpeciesTotal + 1:nSpeciesAll)
-    Ions(nions) = iDensityS(iLon, iLat, iAlt, nIons, iBlock)
+    Ions(nions) = iDensityS(iAlt, iLon, iLat, nIons, iBlock)
 
 !    call calc_reaction_rates(iLon,iLat,iAlt,iBlock)
     call calc_chemical_sources(iLon, iLat, iAlt, iBlock, IonSources, IonLosses, NeutralSources, &
@@ -209,7 +209,7 @@ contains
         !Must update the state in calc_chemical_sources!!!
         Neutrals = State_VGB(1:nSpeciesTotal)
         Ions(1:nIons - 1) = State_VGB(nSpeciesTotal + 1:nSpeciesAll)
-        Ions(nions) = iDensityS(iLon, iLat, iAlt, nIons, iBlock)
+        Ions(nions) = iDensityS(iAlt, iLon, iLat, nIons, iBlock)
 
         call calc_chemical_sources(iLon, iLat, iAlt, iBlock, IonSources, IonLosses, NeutralSources, &
                                    NeutralLosses, ChemicalHeatingSub, Emission)
@@ -239,7 +239,7 @@ contains
 
           Neutrals = State_VGB(1:nSpeciesTotal)
           Ions(1:nIons - 1) = State_VGB(nSpeciesTotal + 1:nSpeciesAll)
-          Ions(nions) = iDensityS(iLon, iLat, iAlt, nIons, iBlock)
+          Ions(nions) = iDensityS(iAlt, iLon, iLat, nIons, iBlock)
 
           call calc_chemical_sources(iLon, iLat, iAlt, iBlock, IonSources, IonLosses, NeutralSources, &
                                      NeutralLosses, ChemicalHeatingSub, Emission)

@@ -16,11 +16,14 @@
 subroutine advance
 
   use ModRCMR, only: RCMRFlag
-  use ModGITM, only: dt
+  use ModGITM, only: dt, nBlocks
   use ModErrors
   use ModInputs
+  use ModSizeGitm, only: Unused_B
 
   implicit none
+
+  integer :: iBlock
 
   call report("advance", 1)
   call start_timing("advance")
@@ -61,7 +64,11 @@ subroutine advance
     call init_iri
     call init_b0
     UseDynamo = .false.
-    call get_potential(1)
+    do iBlock = 1, nBlocks
+      if (Unused_B(iBlock)) cycle
+      call get_potential(iBlock)
+    enddo
+    call get_potential(0)
   endif
 
   if (.not. isOk) then

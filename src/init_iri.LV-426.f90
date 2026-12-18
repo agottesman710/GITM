@@ -24,17 +24,17 @@ subroutine init_iri
   do iBlock = 1, nBlocks
     iTemperature(:, :, :, iBlock) = 200.0
     eTemperature(:, :, :, iBlock) = 200.0
-    do iAlt = -1, nAlts + 2
+    do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+        do iAlt = -1, nAlts + 2
 
-          IDensityS(iLon, iLat, iAlt, :, iBlock) = 1.0
+          IDensityS(iAlt, iLon, iLat, :, iBlock) = 1.0
 
-          IDensityS(iLon, iLat, iAlt, nIons, iBlock) = 0.0
+          IDensityS(iAlt, iLon, iLat, nIons, iBlock) = 0.0
           do iIon = 1, nIons - 1
-            IDensityS(iLon, iLat, iAlt, nIons, iBlock) = &
-              IDensityS(iLon, iLat, iAlt, nIons, iBlock) + &
-              IDensityS(iLon, iLat, iAlt, iIon, iBlock)
+            IDensityS(iAlt, iLon, iLat, nIons, iBlock) = &
+              IDensityS(iAlt, iLon, iLat, nIons, iBlock) + &
+              IDensityS(iAlt, iLon, iLat, iIon, iBlock)
           enddo
 
         enddo

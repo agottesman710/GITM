@@ -1,6 +1,8 @@
 module ModHmeModel
 
-  use ModSizeGitm, only: nLons, nLats
+  use ModSizeGitm, only: nLons, nLats, nBlocksMax
+  ! (develop had its own "real :: pi = 3.141592")
+  use ModConstants, only: pi
 
   implicit none
 
@@ -40,7 +42,6 @@ module ModHmeModel
 
   ! For construct global map, lon can be change
   real :: omega = 360.0/24
-  real :: pi = 3.141592
 
   ! change this based on GITM
   integer, parameter :: nLonHme = nLons + 4  ! add gost cells
@@ -58,8 +59,10 @@ module ModHmeModel
   integer :: iAlt_Hme(-1:0)
   real :: rAlt_Hme(-1:0)
 
-  integer :: iLat_Hme(-1:nLats + 2)
-  real :: rLat_Hme(-1:nLats + 2)
+  ! Per-block latitude interpolation map onto the HME latitudes (filled in
+  ! init_hme, tides.f90), (-1:nLats + 2, nBlocksMax). Allocated by init_hme.
+  integer, allocatable :: iLat_Hme(:, :)
+  real, allocatable :: rLat_Hme(:, :)
 
 contains
 
@@ -70,7 +73,7 @@ contains
   subroutine set_hme_longitudes(lonsInRad)
 
     real, dimension(nLons + 4) :: lonsInRad
-    lon = lonsInRad*180.0/3.141592
+    lon = lonsInRad*180.0/pi
 
   end subroutine set_hme_longitudes
 
@@ -80,7 +83,7 @@ contains
   subroutine read_HmeInputs(NameOfFile)
 
     implicit none
-    integer :: LunIndices_, ierror, iOutputError
+    integer :: LunIndices_, ierror
     character(len=*), intent(in) :: NameOfFile
 
     integer :: i
@@ -90,10 +93,7 @@ contains
     open(LunIndices_, file=NameOfFile, status="old", iostat=ierror)
 
     if (ierror .ne. 0) then
-      iOutputError = 1
-      write(*, *) 'No Hme Input file was found'
-      write(*, *) 'File should be : ', NameOfFile
-      return
+      call stop_gitm('HME: cannot open input file '//trim(NameOfFile))
     endif
 
     do i = 1, nHme
@@ -113,7 +113,7 @@ contains
 
     implicit none
 
-    integer :: LunIndices_, ierror, iOutputError
+    integer :: LunIndices_, ierror
     character(len=*), intent(in) :: NameOfIndexFile
     character(len=iCharLenLong_) :: line
 
@@ -128,10 +128,7 @@ contains
     open(LunIndices_, file=NameOfIndexFile, status="old", iostat=ierror)
 
     if (ierror .ne. 0) then
-      iOutputError = 1
-      write(*, *) 'No HME file was found. Please check the directory of data'
-      write(*, *) 'File is : ', NameOfIndexFile
-      return
+      call stop_gitm('HME: cannot open file '//trim(NameOfIndexFile))
     endif
 
     done = .false.
@@ -177,7 +174,7 @@ contains
   subroutine read_coef_file(NameOfIndexFile)
 
     implicit none
-    integer :: LunIndices_, ierror, iOutputError
+    integer :: LunIndices_, ierror
     character(len=*), intent(in) :: NameOfIndexFile
     character(len=iCharLenLong_) :: line
 
@@ -191,9 +188,9 @@ contains
     open(LunIndices_, file=NameOfIndexFile, status="old", iostat=ierror)
 
     if (ierror .ne. 0) then
-      iOutputError = 1
-      write(*, *) 'No tidi coef file found. Please check the directory of data'
-      return
+      ! TIDI coefficients exist only for the dates in tidi_coef/
+      call stop_gitm('HME: no TIDI coefficient file for this date: '// &
+                     trim(NameOfIndexFile))
     endif
 
     done = .false.

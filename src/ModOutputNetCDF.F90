@@ -1,0 +1,763 @@
+! Copyright 2021, the GITM Development Team (see srcDoc/dev_team.md for members)
+! Full license can be found in LICENSE
+!
+! ModOutputNetCDF.F90  (uppercase .F90: compiled with C preprocessor)
+!
+! PnetCDF parallel output backend for GITM.
+!
+! When GITM is built in an environment where pnetcdf-config is available,
+! src/Makefile automatically detects it and adds -DHavePNetCDF to the
+! compiler flags.  If pnetcdf-config is not found, this module compiles as
+! a stub: all routines are no-ops except netcdf_open_file, which aborts.
+!
+! Each output type is written as a single NetCDF file collectively by all ranks.
+! Ghost cells are stripped; each rank writes its interior slice to the correct
+! position in the global (lon, lat[, alt]) array.
+!
+! Global grid layout (block ordering is lon-inner, lat-outer):
+!   iBlockLon_0 = mod(iBLK-1, nBlocksLon)     ! 0-based lon block index
+!   iBlockLat_0 =    (iBLK-1) / nBlocksLon    ! 0-based lat block index
+!   lon_start   = iBlockLon_0 * nLons_i + 1   ! 1-based start in global array
+!   lat_start   = iBlockLat_0 * nLats_i + 1
+!
+! For 3D types (nGhostCells=2): nX=nLons+4, nY=nLats+4, nZ=nAlts+4
+!   Interior stripped: buffer(:, 3:nX-2, 3:nY-2, 3:nZ-2)
+! For 2D types (nGhostCells=0): nX=nLons, nY=nLats, nZ=1
+!   No stripping: full buffer used
+!
+! All registered variables (including Longitude/Latitude/Altitude from
+! add_coord_vars) are written as data variables via varids(:).  Separate
+! 1-D NetCDF coordinate variables are not defined to avoid name conflicts.
+!
+! Build requirements (auto-detected by src/Makefile via pnetcdf-config):
+!   Compile: -I$(PNETCDF_INC)  and  -DHavePNetCDF
+!   Link:    -L$(PNETCDF_LIB) -lpnetcdf
+
+module ModOutputNetCDF
+
+#ifdef HavePNetCDF
+  use ModMpi
+  use pnetcdf
+#endif
+
+  implicit none
+
+#ifdef HavePNetCDF
+  integer :: ncid = -1       ! PnetCDF file handle; -1 = no file open
+  integer, allocatable :: varids(:), & ! variable IDs for all data variables
+                          coordids(:) ! ID's for coordinates (1-D data)
+  ! Cached from open_file for use in write_block
+  integer :: nc_nBlocksLon = 0
+  integer :: nc_nDims = 3    ! spatial dims of open file: 2 or 3
+  logical :: nc_needsIndepWrite = .false.  ! whether open file uses magnetic grid
+
+  ! Multi-time state (UseNetcdfMultiTime mode)
+  integer, parameter :: nc_max_types = 50
+  integer :: nc_time_record = 1        ! current time record being written (1-based)
+  integer :: nc_varid_time = -1        ! varid of the time coordinate variable
+  integer :: nc_type_records(nc_max_types)  ! records written per output type so far
+  data nc_type_records/nc_max_types*0/
+  character(len=300) :: nc_type_filenames(nc_max_types)  ! last filename opened per type
+  data nc_type_filenames/nc_max_types*' '/
+
+#endif
+
+contains
+
+  ! ==================================================================
+  ! Open a PnetCDF file collectively and define all dims/vars.
+  ! Called from write_output.f90 before the block loop.
+  ! Supports 2D (lon×lat) and 3D (lon×lat×alt) output types.
+  !
+  ! UseNetcdfMultiTime=F (default): one file per output type per timestep.
+  ! UseNetcdfMultiTime=T: one file per output type for all timesteps;
+  !   data variables gain an NF_UNLIMITED time dimension as their last axis.
+  ! ==================================================================
+  subroutine netcdf_open_file(dir, cType, cTime, cL)
+    use ModGITM, only: iCommGITM, iProc
+#ifdef HavePNetCDF
+    use ModInputs, only: nBlocksLon, nBlocksLat, UseNetcdfMultiTime, NetCdfAppendOption
+    use ModSizeGitm, only: nLons, nLats, nAlts
+    use ModElectrodynamics, only: nMagLons, nMagLats
+    use ModOutputProducers, only: get_container_idx, containers, init_output_containers
+    use ModOutputContainer, only: GRID_MAG_2D, GRID_HIME
+    use ModTime, only: iTimeArray, CurrentTime
+    use ModGITM, only: nBlocks
+    use UABATL_lib, only: Unused_B
+    ! Not compiled in standalone. Change 1965 when it is!
+    ! use ModTimeConvert, only: iYearBase
+#endif
+    character(len=*), intent(in) :: dir, cType, cTime
+    integer, intent(in) :: cL
+
+#ifdef HavePNetCDF
+    character(len=300) :: filename
+    integer :: iTypeIdx, nVars, nDims, iV, ierr, ndimid
+    integer(kind=MPI_OFFSET_KIND) :: nLons_g, nLats_g, nAlts_g
+    integer(kind=MPI_OFFSET_KIND) :: tstart(1), tcnt(1)
+    character(len=80) :: varname
+    character(len=20) :: cDate
+    real(kind=8) :: time_val(1)
+    integer :: nBlockUsed_I(2)
+
+    ! The open path runs before the block loop, so containers may not be built
+    ! yet (init_output_containers normally runs during the first fill). Ensure
+    ! the schemas exist before reading metadata; the call is idempotent.
+    call init_output_containers()
+
+    ! Look up variable metadata from the output container
+    iTypeIdx = get_container_idx(cType)
+    if (iTypeIdx < 1) then
+      write(*, *) "ModOutputNetCDF: unknown output type '", trim(cType), "'"
+      ncid = -1
+      return
+    endif
+    nVars = containers(iTypeIdx)%nVars
+    ! nDims is not stored on the container; derive it from the leading digit of
+    ! the type code (3DALL->3, 2DMEL->2, ...). This also distinguishes 2DHME from
+    ! 3DHME, which share the same gridKind.
+    read (cType(1:1), '(i1)') nDims
+    nc_nBlocksLon = nBlocksLon
+    nc_nDims = nDims
+    ! Use independent I/O mode for types where not all blocks participate:
+    ! magnetic grids (only block 1) or regional outputs (only in region)
+    nc_needsIndepWrite = containers(iTypeIdx)%gridKind == GRID_MAG_2D .or. &
+                         containers(iTypeIdx)%gridKind == GRID_HIME
+    ! Collective puts need the same number of calls on every processor:
+    ! with BATL the processors can hold different numbers of blocks.
+    nBlockUsed_I(1) = count(.not. Unused_B(1:nBlocks))
+    nBlockUsed_I(2) = -nBlockUsed_I(1)
+    call MPI_Allreduce(MPI_IN_PLACE, nBlockUsed_I, 2, MPI_INTEGER, MPI_MAX, &
+                       iCommGITM, ierr)
+    if (nBlockUsed_I(1) /= -nBlockUsed_I(2)) nc_needsIndepWrite = .true.
+
+    ! Only 2D and 3D output supported in PnetCDF backend
+    if (nDims < 2) then
+      ncid = -1
+      return
+    endif
+
+    if (containers(iTypeIdx)%gridKind == GRID_MAG_2D) then
+      nLons_g = int(nMagLons + 1, MPI_OFFSET_KIND)
+      nLats_g = int(nMagLats, MPI_OFFSET_KIND)
+    else
+      nLons_g = int(nBlocksLon*nLons, MPI_OFFSET_KIND)
+      nLats_g = int(nBlocksLat*nLats, MPI_OFFSET_KIND)
+    endif
+    nAlts_g = int(nAlts, MPI_OFFSET_KIND)
+
+    if (UseNetcdfMultiTime) then
+      ! ----------------------------------------------------------------
+      ! Multi-time mode! Either:
+      ! - single: one file per output type, accumulates all times.
+      ! - daily: one output file, per type, per day
+      ! ----------------------------------------------------------------
+      if (iTypeIdx > nc_max_types) iTypeIdx = nc_max_types
+      ! Build filename first; create-vs-reopen is driven by whether this filename
+      ! has been opened in this session.
+      ! This correctly handles daily rollover (new date -> new file) and fresh
+      ! runs in the same directory (not-yet-used filename -> always create).
+      if (NetCdfAppendOption == 'single') then
+        filename = trim(dir)//"/"//trim(cType)//".nc"
+      else ! Add date to 'daily' files
+        write(cDate, '(i4.4,"-",i2.2,"-",i2.2)') iTimeArray(1), iTimeArray(2), iTimeArray(3)
+        filename = trim(dir)//"/"//trim(cType)//"_"//trim(cDate)//".nc"
+      endif
+
+      if (trim(filename) /= trim(nc_type_filenames(iTypeIdx))) then
+        ! ---- New file: create and define everything ----
+        nc_type_records(iTypeIdx) = 1
+        nc_type_filenames(iTypeIdx) = trim(filename)
+        ierr = nfmpi_create(iCommGITM, trim(filename), &
+                            IOR(NF_CLOBBER, NF_64BIT_DATA), MPI_INFO_NULL, ncid)
+        if (ierr /= NF_NOERR) then
+          write(*, *) "ModOutputNetCDF: nfmpi_create failed: ", nfmpi_strerror(ierr)
+          ncid = -1; return
+        endif
+        call define_file_structure(nDims, nVars, iTypeIdx, nLons_g, nLats_g, nAlts_g, &
+                                   iTimeArray, isMultiTime=.true.)
+      else
+        ! ---- Same file: reopen and append next record ----
+        nc_type_records(iTypeIdx) = nc_type_records(iTypeIdx) + 1
+        ierr = nfmpi_open(iCommGITM, trim(filename), NF_WRITE, MPI_INFO_NULL, ncid)
+        if (ierr /= NF_NOERR) then
+          write(*, *) "ModOutputNetCDF: nfmpi_open failed: ", nfmpi_strerror(ierr)
+          ncid = -1; return
+        endif
+        if (allocated(varids)) deallocate(varids, coordids)
+        ndimid = merge(3, 2, nDims == 3)
+        allocate(varids(nVars), coordids(ndimid))
+        do iV = 1, nVars
+          varname = trim(containers(iTypeIdx)%vars(iV)%name)
+          call sanitize_nc_name(varname)
+          ierr = nfmpi_inq_varid(ncid, trim(varname), varids(iV))
+          if (ierr /= NF_NOERR) &
+            write(*, *) "netcdf_open: inq_varid '", trim(varname), "' failed: ", &
+            nfmpi_strerror(ierr)
+        enddo
+        ierr = nfmpi_inq_varid(ncid, "time", nc_varid_time)
+        ierr = nfmpi_inq_varid(ncid, "lon", coordids(1))
+        ierr = nfmpi_inq_varid(ncid, "lat", coordids(2))
+        if (nDims == 3) ierr = nfmpi_inq_varid(ncid, "z", coordids(3))
+      endif
+      nc_time_record = nc_type_records(iTypeIdx)
+
+    else
+      ! ----------------------------------------------------------------
+      ! Single-time mode (default): one file per output type per timestep
+      ! ----------------------------------------------------------------
+      nc_time_record = 1
+      filename = trim(dir)//"/"//trim(cType)//"_"//cTime(1:cL)//".nc"
+      ierr = nfmpi_create(iCommGITM, trim(filename), &
+                          IOR(NF_CLOBBER, NF_64BIT_DATA), MPI_INFO_NULL, ncid)
+      if (ierr /= NF_NOERR) then
+        write(*, *) "ModOutputNetCDF: nfmpi_create failed: ", nfmpi_strerror(ierr)
+        ncid = -1; return
+      endif
+      call define_file_structure(nDims, nVars, iTypeIdx, nLons_g, nLats_g, nAlts_g, &
+                                 iTimeArray, isMultiTime=.false.)
+    endif
+
+    ! Write this timestep's time value (both modes; nc_time_record=1 for single-time)
+    tstart(1) = int(nc_time_record, MPI_OFFSET_KIND)
+    tcnt(1) = 1_MPI_OFFSET_KIND
+    time_val(1) = CurrentTime
+    ierr = nfmpi_put_vara_double_all(ncid, nc_varid_time, tstart, tcnt, time_val)
+    if (ierr /= NF_NOERR) &
+      write(*, *) "ModOutputNetCDF: failed to write time variable: ", nfmpi_strerror(ierr)
+
+    ! For types with conditional block participation, switch to independent data mode.
+    ! This allows only some blocks/processors to write without deadlocking collective I/O.
+    ! Examples: magnetic grid types (only block 1) or regional types (only blocks in region).
+    ! All processes call this together (it's a collective operation).
+    if (nc_needsIndepWrite) then
+      ierr = nfmpi_begin_indep_data(ncid)
+      if (ierr /= NF_NOERR) &
+        write(*, *) "ModOutputNetCDF: nfmpi_begin_indep_data failed: ", nfmpi_strerror(ierr)
+    endif
+
+#else
+    if (iProc == 0) then
+      write(*, *) ""
+      write(*, *) "ERROR: GITM was built without PnetCDF support."
+      write(*, *) "       Recompile in an environment where pnetcdf-config is available."
+      call stop_gitm("NetCDF cannot be used")
+    endif
+#endif
+  end subroutine netcdf_open_file
+
+  ! ==================================================================
+  ! Close the PnetCDF file (collective).
+  ! If in independent data mode (magnetic grid types), exit that mode first.
+  ! ==================================================================
+  subroutine netcdf_close_file()
+#ifdef HavePNetCDF
+    integer :: ierr
+
+    if (ncid == -1) return
+    ! If we entered independent data mode for magnetic grids, exit before close.
+    if (nc_needsIndepWrite) then
+      ierr = nfmpi_end_indep_data(ncid)
+      if (ierr /= NF_NOERR) &
+        write(*, *) "ModOutputNetCDF: nfmpi_end_indep_data failed: ", nfmpi_strerror(ierr)
+    endif
+    ierr = nfmpi_close(ncid)
+    if (ierr /= NF_NOERR) &
+      write(*, *) "ModOutputNetCDF: nfmpi_close failed: ", nfmpi_strerror(ierr)
+    ncid = -1
+    if (allocated(varids)) deallocate(varids)
+    if (allocated(coordids)) deallocate(coordids)
+#endif
+  end subroutine netcdf_close_file
+
+  ! ==================================================================
+  ! Write one block's interior data to the open PnetCDF file.
+  !
+  ! buffer(nV, nX, nY, nZ) — full buffer for this block
+  ! iBLK                   — 1-based global block index
+  !
+  ! For types with conditionalIO flag (magnetic grids, regional outputs):
+  !   - File opened in independent data mode (via nfmpi_begin_indep_data)
+  !   - Uses non-collective nfmpi_put_vara_double; only block 1 (or blocks in
+  !     region) write; others skip without deadlock
+  ! For regular block-partitioned types:
+  !   - File in collective mode; all blocks call collective nfmpi_put_vara_double_all
+  !
+  ! Dispatches on nc_nDims cached from open_file:
+  !   3D: strip 2 ghost cells each side; write to (lon×lat×alt[×time]) var
+  !   2D: no ghost cells (nZ=1); write to (lon×lat[×time]) var
+  ! ==================================================================
+  subroutine netcdf_write_block(iUnit, buffer, nV, nX, nY, nZ, iBLK)
+    ! The buffer path is not used by output(): containers are written by
+    ! netcdf_write_container. Kept for the backend interface only.
+    integer, intent(in) :: iUnit, nV, nX, nY, nZ, iBLK
+    real, intent(in) :: buffer(nV, nX, nY, nZ)
+    call stop_gitm("netcdf_write_block is not supported: use write_container")
+  end subroutine netcdf_write_block
+
+  ! netcdf_write_header is intentionally absent.
+  ! ActiveBackend%writes_header = .false. for the netcdf backend, so
+  ! output_common.f90 never calls write_header and no .header file is created.
+  ! All metadata (time, variable names, units) is embedded in the .nc file.
+
+#ifdef HavePNetCDF
+  ! ==================================================================
+  ! Define all dims, variables, and coordinate metadata for a newly
+  ! created NetCDF file. Called from netcdf_open_file after nfmpi_create.
+  !
+  ! isMultiTime=T: time dim is unlimited, data vars include time axis
+  ! isMultiTime=F: time dim is size 1, data vars have spatial dims only,
+  !                ISO timestamp written as global "time" attribute
+  ! ==================================================================
+  subroutine define_file_structure(nDims, nVars, iTypeIdx, nLons_g, nLats_g, nAlts_g, &
+                                   iTimeArray, isMultiTime)
+    use ModOutputProducers, only: containers
+    use ModOutputContainer, only: GRID_MAG_2D, GRID_HIME
+    integer, intent(in) :: nDims, nVars, iTypeIdx
+    integer(kind=MPI_OFFSET_KIND), intent(in) :: nLons_g, nLats_g, nAlts_g
+    integer, intent(in) :: iTimeArray(7)
+    logical, intent(in) :: isMultiTime
+
+    integer :: dimid_lon, dimid_lat, dimid_alt, dimid_time
+    integer :: dimid_vars(4), ndimid, ndimid_var, iV, ierr
+    integer(kind=MPI_OFFSET_KIND) :: attlen
+    character(len=80) :: varname
+    character(len=80) :: coord_units
+    character(len=30) :: coord_str
+    character(len=8)  :: dstr
+    character(len=10) :: tstr
+    ! Types where only some blocks write (magnetic-grid, regional) leave the
+    ! rest of the grid unwritten; fill those elements with NaN instead of 0 so
+    ! consumers don't read them as real data.
+    logical :: doFillNaN
+    real(8) :: fillNaN
+
+    doFillNaN = containers(iTypeIdx)%gridKind == GRID_MAG_2D .or. &
+                containers(iTypeIdx)%gridKind == GRID_HIME
+    fillNaN = transfer(int(z'7FF8000000000000', 8), 1.0_8)
+
+    ! CF global attributes
+    attlen = 6_MPI_OFFSET_KIND
+    coord_units = trim(containers(iTypeIdx)%cType)//" output from GITM"
+    attlen = int(len_trim(coord_units), MPI_OFFSET_KIND)
+    ierr = nfmpi_put_att_text(ncid, NF_GLOBAL, "title", attlen, trim(coord_units))
+    coord_units = "GITM (Global Ionosphere-Thermosphere Model)"
+    attlen = int(len_trim(coord_units), MPI_OFFSET_KIND)
+    ierr = nfmpi_put_att_text(ncid, NF_GLOBAL, "source", attlen, trim(coord_units))
+    call date_and_time(date=dstr, time=tstr)
+    coord_units = dstr(1:4)//"-"//dstr(5:6)//"-"//dstr(7:8)//" "// &
+                  tstr(1:2)//":"//tstr(3:4)//":"//tstr(5:6)//" Created by GITM"
+    attlen = int(len_trim(coord_units), MPI_OFFSET_KIND)
+    ierr = nfmpi_put_att_text(ncid, NF_GLOBAL, "history", attlen, trim(coord_units))
+
+    ! Spatial dims
+    ierr = nfmpi_def_dim(ncid, "lon", nLons_g, dimid_lon)
+    ierr = nfmpi_def_dim(ncid, "lat", nLats_g, dimid_lat)
+    if (nDims == 3) ierr = nfmpi_def_dim(ncid, "z", nAlts_g, dimid_alt)
+
+    ! Time dim: unlimited for multi-time, fixed-size-1 for single-time
+    if (isMultiTime) then
+      ierr = nfmpi_def_dim(ncid, "time", NFMPI_UNLIMITED, dimid_time)
+    else
+      ierr = nfmpi_def_dim(ncid, "time", 1_MPI_OFFSET_KIND, dimid_time)
+    endif
+
+    ! Build dim arrays; data vars include time axis only in multi-time mode
+    ndimid = merge(3, 2, nDims == 3)
+    ndimid_var = merge(ndimid + 1, ndimid, isMultiTime)
+    dimid_vars(1) = dimid_lon
+    dimid_vars(2) = dimid_lat
+    if (nDims == 3) dimid_vars(3) = dimid_alt
+    dimid_vars(ndimid + 1) = dimid_time
+
+    if (allocated(varids)) deallocate(varids, coordids)
+    allocate(varids(nVars), coordids(ndimid))
+
+    ! Data variables
+    do iV = 1, nVars
+      varname = trim(containers(iTypeIdx)%vars(iV)%name)
+      call sanitize_nc_name(varname)
+      ierr = nfmpi_def_var(ncid, trim(varname), NF_DOUBLE, ndimid_var, &
+                           dimid_vars(1:ndimid_var), varids(iV))
+      if (ierr /= NF_NOERR) &
+        write(*, *) "netcdf_open: def_var '", trim(varname), "' failed: ", nfmpi_strerror(ierr)
+      if (doFillNaN) then
+        ierr = nfmpi_def_var_fill(ncid, varids(iV), 0, fillNaN)
+        ierr = nfmpi_put_att_double(ncid, varids(iV), "_FillValue", NF_DOUBLE, &
+                                    1_MPI_OFFSET_KIND, [fillNaN])
+      endif
+      if (len_trim(containers(iTypeIdx)%vars(iV)%units) > 0) then
+        attlen = int(len_trim(containers(iTypeIdx)%vars(iV)%units), MPI_OFFSET_KIND)
+        ierr = nfmpi_put_att_text(ncid, varids(iV), "units", attlen, &
+                                  trim(containers(iTypeIdx)%vars(iV)%units))
+      endif
+      if (len_trim(containers(iTypeIdx)%vars(iV)%longName) > 0) then
+        attlen = int(len_trim(containers(iTypeIdx)%vars(iV)%longName), MPI_OFFSET_KIND)
+        ierr = nfmpi_put_att_text(ncid, varids(iV), "long_name", attlen, &
+                                  trim(containers(iTypeIdx)%vars(iV)%longName))
+      endif
+      ! Add attribute 'gitm_name' containing the name that's written in .bin files
+      ! Unnecessary, but makes comparisons between .bin and .nc files *so* much easier
+      attlen = int(len_trim(containers(iTypeIdx)%vars(iV)%name), MPI_OFFSET_KIND)
+      ierr = nfmpi_put_att_text(ncid, varids(iV), "gitm_name", attlen, &
+                                trim(containers(iTypeIdx)%vars(iV)%name))
+    enddo
+
+    ! Time coordinate variable
+    ! 1965 is left out in case we need to change the base-year
+    write(coord_units, '("seconds since ",i4.4,"-01-01 00:00:00")') 1965
+    ierr = nfmpi_def_var(ncid, "time", NF_DOUBLE, 1, [dimid_time], nc_varid_time)
+    attlen = int(len_trim(coord_units), MPI_OFFSET_KIND)
+    ierr = nfmpi_put_att_text(ncid, nc_varid_time, "units", attlen, trim(coord_units))
+    attlen = 8_MPI_OFFSET_KIND
+    ierr = nfmpi_put_att_text(ncid, nc_varid_time, "calendar", attlen, "standard")
+
+    ! Spatial coordinate variables
+    ierr = nfmpi_def_var(ncid, "lon", NF_DOUBLE, 1, [dimid_lon], coordids(1))
+    attlen = 12_MPI_OFFSET_KIND
+    ierr = nfmpi_put_att_text(ncid, coordids(1), "units", attlen, "degrees_east")
+
+    ierr = nfmpi_def_var(ncid, "lat", NF_DOUBLE, 1, [dimid_lat], coordids(2))
+    attlen = 13_MPI_OFFSET_KIND
+    ierr = nfmpi_put_att_text(ncid, coordids(2), "units", attlen, "degrees_north")
+
+    if (nDims == 3) then
+      ierr = nfmpi_def_var(ncid, "z", NF_DOUBLE, 1, [dimid_alt], coordids(3))
+      attlen = 2_MPI_OFFSET_KIND
+      ierr = nfmpi_put_att_text(ncid, coordids(3), "units", attlen, "km")
+    endif
+
+    ! Single-time: write current time as ISO global attribute
+    if (.not. isMultiTime) then
+      write(coord_str, '(i4.4,"-",i2.2,"-",i2.2,"T",i2.2,":",i2.2,":",i2.2,"Z")') &
+        iTimeArray(1), iTimeArray(2), iTimeArray(3), &
+        iTimeArray(4), iTimeArray(5), iTimeArray(6)
+      attlen = int(len_trim(coord_str), MPI_OFFSET_KIND)
+      ierr = nfmpi_put_att_text(ncid, NF_GLOBAL, "time", attlen, trim(coord_str))
+    endif
+
+    ierr = nfmpi_enddef(ncid)
+    if (ierr /= NF_NOERR) &
+      write(*, *) "ModOutputNetCDF: nfmpi_enddef failed: ", nfmpi_strerror(ierr)
+  end subroutine define_file_structure
+
+  ! ==================================================================
+  ! Sanitize a string for use as a NetCDF variable name:
+  !   ()[]        -> removed
+  !   +           -> 'p'
+  !   -           -> 'm'
+  !   spaces/misc -> '_'
+  ! After substitution: collapse '__' runs, strip leading/trailing '_',
+  ! then prefix with 'var_' if the result doesn't start with a letter.
+  ! ==================================================================
+  subroutine sanitize_nc_name(name)
+    character(len=*), intent(inout) :: name
+    character(len=len(name)) :: tmp
+    integer :: i, j, n
+    character :: prev
+
+    ! Pass 1: build tmp with substitutions; remove '(' ')' '[' ']'
+    j = 0
+    do i = 1, len_trim(name)
+      select case (name(i:i))
+      case ('(', ')', '[', ']')
+        ! remove — do not copy
+      case ('+')
+        j = j + 1
+        if (j <= len(tmp)) tmp(j:j) = 'p'
+      case ('-')
+        j = j + 1
+        if (j <= len(tmp)) tmp(j:j) = 'm'
+      case (' ', '/', '#', '%', '!', '*', '^', '.', ',', '{', '}', '\', &
+            '<', '>', '=', '&', '|', '~', '`', '"', "'", '?', '@', '$', ';', ':')
+        j = j + 1
+        if (j <= len(tmp)) tmp(j:j) = '_'
+      case default
+        j = j + 1
+        if (j <= len(tmp)) tmp(j:j) = name(i:i)
+      end select
+    enddo
+    if (j < len(tmp)) tmp(j + 1:) = ' '
+    n = j
+
+    ! Pass 2: copy tmp -> name, collapsing consecutive '_' into one
+    j = 0
+    name = ' '
+    prev = ' '
+    do i = 1, n
+      if (tmp(i:i) == '_' .and. prev == '_') cycle
+      j = j + 1
+      name(j:j) = tmp(i:i)
+      prev = tmp(i:i)
+    enddo
+
+    ! Strip leading '_'
+    do while (len_trim(name) > 0 .and. name(1:1) == '_')
+      name = name(2:)
+    enddo
+
+    ! Strip trailing '_'
+    n = len_trim(name)
+    do while (n > 0 .and. name(n:n) == '_')
+      name(n:n) = ' '
+      n = n - 1
+    enddo
+
+    ! NetCDF classic names must start with a letter; prefix with 'var_' if not
+    if (len_trim(name) > 0) then
+      select case (name(1:1))
+      case ('a':'z', 'A':'Z')
+        ! ok
+      case default
+        name = 'var_'//name
+      end select
+    endif
+
+  end subroutine sanitize_nc_name
+#endif
+
+  ! ---------------------------------------------------------------------------
+  ! netcdf_write_container — write a filled OutputContainer to the open PnetCDF file.
+  !
+  ! Called from output_common.f90 after fill_<type>().  The file is already open
+  ! (netcdf_open_file ran before the block loop).
+  !
+  ! Two I/O modes, driven by nc_needsIndepWrite (set at open_file time):
+  !
+  !   nc_needsIndepWrite=T (MAG_2D / usesMagGrid):
+  !     File is in independent data mode.  Only the participating rank writes;
+  !     others return early.  start=(1,1): single block covers the full grid.
+  !
+  !   nc_needsIndepWrite=F (GEO_2D block-partitioned):
+  !     File is in collective data mode.  All ranks participate; each writes
+  !     its block at the correct global offset (mirrors netcdf_write_block).
+  !     (iBlockLon_0, iBlockLat_0) = root-block coordinates of the file index
+  !     start(1) = iBlockLon_0 * nX + 1
+  !     start(2) = iBlockLat_0 * nY + 1
+  !
+  ! Axis vars (is_axis=T) are 1D in the container but 2D in the data variables:
+  !   lon axis (shape3(1)==nX): replicate along Y → buf2d(:, iy)
+  !   lat axis (shape3(1)==nY): replicate along X → buf2d(ix, :)
+  !
+  ! 1D coord variables (lon, lat) are written once per file (nc_time_record==1)
+  ! from the first axis var encountered for each axis, at the block's offset.
+  ! ---------------------------------------------------------------------------
+  subroutine netcdf_write_container(c, iBlock, iTimeArray)
+    use ModOutputContainer, only: OutputContainer, output_kind, &
+                                  GRID_GEO_3D, GRID_GEO_2D, GRID_MAG_2D, GRID_HIME
+#ifdef HavePNetCDF
+    use ModInputs, only: UseNetcdfMultiTime
+    use UABATL_lib, only: iTree_IA, iNodeMorton_I, Coord2_, Coord3_
+#endif
+    type(OutputContainer), intent(inout) :: c
+    integer, intent(in) :: iBlock
+    integer, intent(in) :: iTimeArray(7)
+
+#ifdef HavePNetCDF
+    ! start/cnt are sized for 3D+time; 2D paths use start(1:3)/cnt(1:3) slices.
+    integer(kind=MPI_OFFSET_KIND) :: start(4), cnt(4), cstart(1), ccnt(1)
+    integer :: nX, nY, nZ, i, ix, iy, iz, iAxis, ierr
+    integer :: iBlockLon_0, iBlockLat_0, iNode
+    integer :: nGC, ax_lo, ay_lo, az_lo
+    logical :: is3d, doStrip
+    real(kind=8), allocatable :: buf2d(:, :), buf3d(:, :, :), coord1d(:)
+
+    if (.not. c%this_rank_writes) return
+    if (ncid == -1) return
+    if (c%nVars == 0) return
+
+    ! Ghost cell stripping: netcdf writes interior only for geographic grids.
+    ! Magnetic grids (GRID_MAG_2D) have no ghost concept and are never stripped.
+    doStrip = (c%nGhostCells > 0) .and. &
+              (c%gridKind == GRID_GEO_2D .or. c%gridKind == GRID_GEO_3D &
+               .or. c%gridKind == GRID_HIME)
+    nGC = merge(c%nGhostCells, 0, doStrip)
+
+    ! Derive grid dims from non-axis vars.  Container shapes include any ghost
+    ! padding; subtract it here so nX/nY/nZ are interior sizes (the on-disk shape).
+    nX = 0; nY = 0; nZ = 0
+    do i = 1, c%nVars
+      if (.not. c%vars(i)%is_axis) then
+        nX = max(nX, c%vars(i)%shape3(1))
+        nY = max(nY, c%vars(i)%shape3(2))
+        nZ = max(nZ, c%vars(i)%shape3(3))
+      end if
+    end do
+    if (nX == 0 .or. nY == 0 .or. nZ == 0) return
+    nX = nX - 2*nGC
+    nY = nY - 2*nGC
+    nZ = nZ - 2*nGC
+
+    ! Lower-bound offsets into container storage when stripping (1-based slice start).
+    ax_lo = nGC + 1
+    ay_lo = nGC + 1
+    az_lo = nGC + 1
+
+    is3d = (c%gridKind == GRID_GEO_3D)
+
+    if (nc_needsIndepWrite .and. c%gridKind == GRID_MAG_2D) then
+      ! MAG_2D: single rank writes the full magnetic grid starting at (1,1).
+      start(1) = 1_MPI_OFFSET_KIND
+      start(2) = 1_MPI_OFFSET_KIND
+    else
+      ! GEO_2D / GEO_3D / GRID_HIME: each block writes at its global lon/lat offset.
+      ! For GRID_HIME (regional), only participating blocks call this, but they still
+      ! write at their correct position in the full global grid.
+      ! iBlock is the file (Morton) index; netcdf output is refused for
+      ! refined or non-lon-lat grids, so the node is a root block.
+      iNode = iNodeMorton_I(iBlock)
+      iBlockLon_0 = iTree_IA(Coord2_, iNode) - 1
+      iBlockLat_0 = iTree_IA(Coord3_, iNode) - 1
+      start(1) = int(iBlockLon_0 * nX, MPI_OFFSET_KIND) + 1_MPI_OFFSET_KIND
+      start(2) = int(iBlockLat_0 * nY, MPI_OFFSET_KIND) + 1_MPI_OFFSET_KIND
+    end if
+    cnt(1) = int(nX, MPI_OFFSET_KIND)
+    cnt(2) = int(nY, MPI_OFFSET_KIND)
+
+    if (is3d) then
+      start(3) = 1_MPI_OFFSET_KIND            ! alt always starts at 1
+      start(4) = int(nc_time_record, MPI_OFFSET_KIND)
+      cnt(3) = int(nZ, MPI_OFFSET_KIND)
+      cnt(4) = 1_MPI_OFFSET_KIND
+    else
+      start(3) = int(nc_time_record, MPI_OFFSET_KIND)
+      cnt(3) = 1_MPI_OFFSET_KIND
+    end if
+
+    ! Axis vars: first is_axis var = lon, second = lat (position-based, safe
+    ! when nLons==nLats).  Non-axis vars are written as full 2D or 3D arrays.
+    if (is3d) then
+      allocate(buf3d(nX, nY, nZ))
+    else
+      allocate(buf2d(nX, nY))
+    end if
+
+    iAxis = 0
+    do i = 1, c%nVars
+      if (c%vars(i)%is_axis) then
+        iAxis = iAxis + 1
+        if (is3d) then
+          if (iAxis == 1) then
+            ! Longitude axis: replicate along Y and Z.
+            do iz = 1, nZ
+              do iy = 1, nY
+                buf3d(:, iy, iz) = real(c%vars(i)%data(ax_lo:ax_lo+nX-1, 1, 1), kind=8)
+              end do
+            end do
+          else
+            ! Latitude axis: replicate along X and Z.
+            do iz = 1, nZ
+              do ix = 1, nX
+                buf3d(ix, :, iz) = real(c%vars(i)%data(ay_lo:ay_lo+nY-1, 1, 1), kind=8)
+              end do
+            end do
+          end if
+        else
+          if (iAxis == 1) then
+            ! Longitude axis: replicate along Y.
+            do iy = 1, nY
+              buf2d(:, iy) = real(c%vars(i)%data(ax_lo:ax_lo+nX-1, 1, 1), kind=8)
+            end do
+          else
+            ! Latitude axis: replicate along X.
+            do ix = 1, nX
+              buf2d(ix, :) = real(c%vars(i)%data(ay_lo:ay_lo+nY-1, 1, 1), kind=8)
+            end do
+          end if
+        end if
+      else
+        if (is3d) then
+          buf3d = real(c%vars(i)%data(ax_lo:ax_lo+nX-1, &
+                                      ay_lo:ay_lo+nY-1, &
+                                      az_lo:az_lo+nZ-1), kind=8)
+        else
+          buf2d = real(c%vars(i)%data(ax_lo:ax_lo+nX-1, &
+                                      ay_lo:ay_lo+nY-1, 1), kind=8)
+        end if
+      end if
+
+      if (is3d) then
+        if (nc_needsIndepWrite) then
+          if (UseNetcdfMultiTime) then
+            ierr = nfmpi_put_vara_double(ncid, varids(i), start(1:4), cnt(1:4), buf3d)
+          else
+            ierr = nfmpi_put_vara_double(ncid, varids(i), start(1:3), cnt(1:3), buf3d)
+          end if
+        else
+          if (UseNetcdfMultiTime) then
+            ierr = nfmpi_put_vara_double_all(ncid, varids(i), start(1:4), cnt(1:4), buf3d)
+          else
+            ierr = nfmpi_put_vara_double_all(ncid, varids(i), start(1:3), cnt(1:3), buf3d)
+          end if
+        end if
+      else
+        if (nc_needsIndepWrite) then
+          if (UseNetcdfMultiTime) then
+            ierr = nfmpi_put_vara_double(ncid, varids(i), start(1:3), cnt(1:3), buf2d)
+          else
+            ierr = nfmpi_put_vara_double(ncid, varids(i), start(1:2), cnt(1:2), buf2d)
+          end if
+        else
+          if (UseNetcdfMultiTime) then
+            ierr = nfmpi_put_vara_double_all(ncid, varids(i), start(1:3), cnt(1:3), buf2d)
+          else
+            ierr = nfmpi_put_vara_double_all(ncid, varids(i), start(1:2), cnt(1:2), buf2d)
+          end if
+        end if
+      end if
+      if (ierr /= NF_NOERR) &
+        write(*, *) "netcdf_write_container: put_vara failed for ", &
+        trim(c%vars(i)%name), ": ", nfmpi_strerror(ierr)
+    end do
+
+    if (is3d) then
+      deallocate(buf3d)
+    else
+      deallocate(buf2d)
+    end if
+
+    ! 1D coordinate variables written once per file (nc_time_record==1).
+    ! lon/lat use block offset; z uses absolute [1,nZ] (all blocks span full alt).
+    if (nc_time_record == 1) then
+      ! lon coord (var 1 by convention)
+      ccnt(1) = int(nX, MPI_OFFSET_KIND)
+      cstart(1) = start(1)
+      allocate(coord1d(nX))
+      coord1d = real(c%vars(1)%data(ax_lo:ax_lo+nX-1, 1, 1), kind=8)
+      if (nc_needsIndepWrite) then
+        ierr = nfmpi_put_vara_double(ncid, coordids(1), cstart, ccnt, coord1d)
+      else
+        ierr = nfmpi_put_vara_double_all(ncid, coordids(1), cstart, ccnt, coord1d)
+      end if
+      deallocate(coord1d)
+
+      ! lat coord (var 2 by convention)
+      ccnt(1) = int(nY, MPI_OFFSET_KIND)
+      cstart(1) = start(2)
+      allocate(coord1d(nY))
+      coord1d = real(c%vars(2)%data(ay_lo:ay_lo+nY-1, 1, 1), kind=8)
+      if (nc_needsIndepWrite) then
+        ierr = nfmpi_put_vara_double(ncid, coordids(2), cstart, ccnt, coord1d)
+      else
+        ierr = nfmpi_put_vara_double_all(ncid, coordids(2), cstart, ccnt, coord1d)
+      end if
+      deallocate(coord1d)
+
+      ! z coord (var 3 by convention for 3D; altitude in km)
+      if (is3d) then
+        ccnt(1) = int(nZ, MPI_OFFSET_KIND)
+        cstart(1) = 1_MPI_OFFSET_KIND
+        allocate(coord1d(nZ))
+        coord1d = real(c%vars(3)%data(ax_lo, ay_lo, az_lo:az_lo+nZ-1), kind=8) / 1000.0d0
+        if (nc_needsIndepWrite) then
+          ierr = nfmpi_put_vara_double(ncid, coordids(3), cstart, ccnt, coord1d)
+        else
+          ierr = nfmpi_put_vara_double_all(ncid, coordids(3), cstart, ccnt, coord1d)
+        end if
+        deallocate(coord1d)
+      end if
+    end if
+#endif
+  end subroutine netcdf_write_container
+
+end module ModOutputNetCDF

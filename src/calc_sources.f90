@@ -50,13 +50,13 @@ subroutine calc_GITM_sources(iBlock)
 
   endif
 
-  if (.not. UseSolarHeating) EuvHeating = 0.0
+  if (.not. UseSolarHeating) EuvHeating(:, :, :, iBlock) = 0.0
 
   !\
   ! Planet-specific Heating ---------------------------------------
   !/
 
-  RadCooling = 0.0
+  RadCooling(:, :, :, iBlock) = 0.0
   call calc_planet_sources(iBlock)
 
   !\
@@ -66,14 +66,14 @@ subroutine calc_GITM_sources(iBlock)
   if (UseConduction) then
     call calc_thermal_conduction(iBlock)
   else
-    Conduction = 0.0
+    Conduction(:, :, :, iBlock) = 0.0
   endif
 
   !\
   ! IR Heating (Venus Only) ---------------------------------------
   !/
 
-  QnirTOT(:, :, :, :) = 0.0
+  QnirTOT(:, :, :, iBlock) = 0.0
   if (UseIRHeating .and. isVenus) then
     call calc_ir_heating(iBlock)
   endif
@@ -91,8 +91,8 @@ subroutine calc_GITM_sources(iBlock)
   if (UseIonDrag) then
     call calc_ion_drag(iBlock)
   else
-    IonDrag = 0.0
-    VerticalIonDrag = 0.0
+    IonDrag(:, :, :, :, iBlock) = 0.0
+    VerticalIonDrag(:, :, :, :, iBlock) = 0.0
   endif
 
   !\
@@ -102,7 +102,7 @@ subroutine calc_GITM_sources(iBlock)
   if (UseViscosity) then
     call calc_viscosity(iBlock)
   else
-    Viscosity = 0.0
+    Viscosity(:, :, :, :, iBlock) = 0.0
   endif
 
   !\
@@ -111,9 +111,8 @@ subroutine calc_GITM_sources(iBlock)
   ! ---------------------------------------------------------------
   !/
 
-  if (iDebugLevel > 4) write(*, *) "=====> get_potential", iproc
-  if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
-  call get_potential(iBlock)
+  ! get_potential(iBlock) is called for all blocks by add_sources before
+  ! the block loop.
 
   if (iDebugLevel > 4) write(*, *) "=====> Efield", iproc
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)

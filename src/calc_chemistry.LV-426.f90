@@ -36,10 +36,10 @@ subroutine calc_chemistry(iBlock)
 
   DtMin = Dt
 
-  ChemicalHeatingRate = 0.0
-  ChemicalHeatingRateIon = 0.0
-  ChemicalHeatingRateEle = 0.0
-  ChemicalHeatingSpecies = 0.0
+  ChemicalHeatingRate(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateIon(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateEle(:, :, :, iBlock) = 0.0
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = 0.0
 
   call report("Chemistry", 2)
   call start_timing("calc_chemistry")
@@ -48,8 +48,8 @@ subroutine calc_chemistry(iBlock)
 
   nIters = 0
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
       do iAlt = 1, nAlts
 
         NeutralSourcesTotal = 0.0
@@ -58,9 +58,9 @@ subroutine calc_chemistry(iBlock)
         DtTotal = 0.0
         EmissionTotal = 0.0
 
-        Ions = IDensityS(iLon, iLat, iAlt, :, iBlock)
+        Ions = IDensityS(iAlt, iLon, iLat, :, iBlock)
 
-        Neutrals = NDensityS(iLon, iLat, iAlt, :, iBlock)
+        Neutrals = NDensityS(iAlt, iLon, iLat, :, iBlock)
 
         niters = 0
 
@@ -77,7 +77,7 @@ subroutine calc_chemistry(iBlock)
           IonLosses = 0.0
           NeutralLosses = 0.0
 
-          rr = EuvDissRateS(iLon, iLat, iAlt, iH2_, iBlock)
+          rr = EuvDissRateS(iAlt, iLon, iLat, iH2_, iBlock)
 
           Reaction = rr* &
                      Neutrals(iH2_)
@@ -87,7 +87,7 @@ subroutine calc_chemistry(iBlock)
 
           ! Solar EUV
 
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iH2P_, iBlock)* &
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iH2P_, iBlock)* &
                      Neutrals(iH2_)
 
           IonSources(iH2P_) = IonSources(iH2P_) + Reaction
@@ -194,12 +194,12 @@ subroutine calc_chemistry(iBlock)
 
           enddo
 
-          ChemicalHeatingRate(iLon, iLat, iAlt) = &
-            ChemicalHeatingRate(iLon, iLat, iAlt) + &
+          ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) = &
+            ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) + &
             ChemicalHeatingSub*DtSub
 
-          ChemicalHeatingSpecies(iLon, iLat, iAlt, :) = &
-            ChemicalHeatingSpecies(iLon, iLat, iAlt, :) + &
+          ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) = &
+            ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) + &
             ChemicalHeatingS*DtSub
 
           EmissionTotal = EmissionTotal + Emission(:)*DtSub
@@ -229,25 +229,26 @@ subroutine calc_chemistry(iBlock)
 
         enddo
 
-        IDensityS(iLon, iLat, iAlt, :, iBlock) = Ions
-        NDensityS(iLon, iLat, iAlt, :, iBlock) = Neutrals
+        IDensityS(iAlt, iLon, iLat, :, iBlock) = Ions
+        NDensityS(iAlt, iLon, iLat, :, iBlock) = Neutrals
 
-        Emissions(iLon, iLat, iAlt, :, iBlock) = &
-          Emissions(iLon, iLat, iAlt, :, iBlock) + EmissionTotal
+        Emissions(iAlt, iLon, iLat, :, iBlock) = &
+          Emissions(iAlt, iLon, iLat, :, iBlock) + EmissionTotal
 
       enddo
     enddo
   enddo
 
-  ChemicalHeatingRate(:, :, :) = &
-    ChemicalHeatingRate(:, :, :)*Element_Charge/ &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)/cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  ChemicalHeatingRate(:, :, :, iBlock) = &
+    ChemicalHeatingRate(:, :, :, iBlock)*Element_Charge/ &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
-  ChemicalHeatingRateIon(:, :, :) = &
-    ChemicalHeatingRateIon(:, :, :)*Element_Charge
+  ChemicalHeatingRateIon(:, :, :, iBlock) = &
+    ChemicalHeatingRateIon(:, :, :, iBlock)*Element_Charge
 
-  ChemicalHeatingSpecies = ChemicalHeatingSpecies*Element_Charge
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = &
+    ChemicalHeatingSpecies(:, :, :, :, iBlock)*Element_Charge
 
   call end_timing("calc_chemistry")
 

@@ -221,18 +221,18 @@ subroutine init_altitude
   AltMax = AltTop
 
   ! Fill min & lower 2 ghost cells' altitudes
-  Altitude_GB(:, :, 1, 1:nBlocks) = AltMin
-  Altitude_GB(:, :, 0, 1:nBlocks) = AltMin - dHFactorUsed*ScaleHeights(1)
-  Altitude_GB(:, :, -1, 1:nBlocks) = AltMin - 2*dHFactorUsed*ScaleHeights(1)
+  Altitude_GB(1, :, :, 1:nBlocks) = AltMin
+  Altitude_GB(0, :, :, 1:nBlocks) = AltMin - dHFactorUsed*ScaleHeights(1)
+  Altitude_GB(-1, :, :, 1:nBlocks) = AltMin - 2*dHFactorUsed*ScaleHeights(1)
 
   do iAlt = 2, nAlts + 1
-    Altitude_GB(:, :, iAlt, 1:nBlocks) = Altitude_GB(:, :, iAlt - 1, 1:nBlocks) &
+    Altitude_GB(iAlt, :, :, 1:nBlocks) = Altitude_GB(iAlt - 1, :, :, 1:nBlocks) &
                                          + dHFactorUsed*ScaleHeights(iAlt - 1)
     if (iDebugLevel > 3) write(*, *) "Altitude, dHFactor, ScaleHeight : ", &
-      Altitude_GB(1, 1, iAlt, 1), dHFactorUsed, ScaleHeights(iAlt - 1)
+      Altitude_GB(iAlt, 1, 1, 1), dHFactorUsed, ScaleHeights(iAlt - 1)
   enddo
 
-  Altitude_GB(:, :, nAlts + 2, 1:nBlocks) = Altitude_GB(:, :, nAlts + 1, 1:nBlocks) &
+  Altitude_GB(nAlts + 2, :, :, 1:nBlocks) = Altitude_GB(nAlts + 1, :, :, 1:nBlocks) &
                                             + dHFactorUsed*ScaleHeights(nAlts)
 
 end subroutine init_altitude

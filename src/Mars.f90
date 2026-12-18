@@ -1,7 +1,7 @@
 ! Copyright 2021, the GITM Development Team (see srcDoc/dev_team.md for members)
 ! Full license can be found in LICENSE
 
-subroutine fill_photo(photoion, photoabs, photodis)
+subroutine fill_photo
 
 ! CVS_new_code:  Dec. 19, 2011 (DP additions)
 ! -- Timing Fix, photoabs(58,iCO2_) = 0.0
@@ -21,10 +21,6 @@ subroutine fill_photo(photoion, photoabs, photodis)
   use ModEUV
 
   implicit none
-
-  real, intent(out) :: photoion(Num_WaveLengths_High, nIons - 1)
-  real, intent(out) :: photoabs(Num_WaveLengths_High, nSpeciesTotal)
-  real, intent(out) :: photodis(Num_WaveLengths_High, nSpeciesTotal)
 
   integer :: i, iSpecies, iIon, NWH
 
@@ -111,8 +107,8 @@ subroutine calc_planet_sources(iBlock)
   integer :: nw, iLat, iLon, iAlt
   integer :: L_LAYERS, L_LEVELS, L_NLAYRAD, L_NLEVRAD
 
-  real :: tmp2(nLons, nLats, nAlts)
-  real :: tmp3(nLons, nLats, nAlts)
+  real :: tmp2(nAlts, nLons, nLats)
+  real :: tmp3(nAlts, nLons, nLats)
 
   ! Ls Variables
   real :: deltat
@@ -150,9 +146,9 @@ subroutine calc_planet_sources(iBlock)
   ! 1.0/(cp*rho) is in (K*m^3)/J
   ! --------------------------------------------------
   !/ Cooling ON
-  RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    RadCoolingRate(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    (TempUnit(1:nLons, 1:nLats, 1:nAlts))
+  RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    RadCoolingRate(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    (TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock))
 
   !/ Cooling OFF (zeroed out)
   !    RadCooling = 0.0
@@ -171,36 +167,36 @@ subroutine calc_planet_sources(iBlock)
     ! b. We reduce the LTE 63-um cooling rate by a factor of 2 for
     !    the non-LTE effects.[Roble et.al,1987, JGR, 92, 8745]
 
-    tmp2 = exp(-228./(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                      TempUnit(1:nLons, 1:nLats, 1:nAlts)))
-    tmp3 = exp(-326./(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                      TempUnit(1:nLons, 1:nLats, 1:nAlts)))
+    tmp2 = exp(-228./(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                      TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
+    tmp3 = exp(-326./(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                      TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
 
     ! In erg/cm3/s
 !  Factor of two applied:
 ! ---------------------------------------------------------------------
-    OCooling = 0.5*(1.69e-18*tmp2 + 4.59e-20*tmp3)* &
-               (NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_, iBlock)/1.0e6)/ &
+    OCooling(:, :, :, iBlock) = 0.5*(1.69e-18*tmp2 + 4.59e-20*tmp3)* &
+               (NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_, iBlock)/1.0e6)/ &
                (1.0 + 0.6*tmp2 + 0.2*tmp3)
 !  Utilized without factor of two in Earth GITM:
 ! ---------------------------------------------------------------------
 !    OCooling = (1.69e-18*tmp2 + 4.59e-20*tmp3) * &
-!         (NDensityS(1:nLons,1:nLats,1:nAlts,iO_,iBlock)/1.0e6) / &
+!         (NDensityS(1:nAlts,1:nLons,1:nLats,iO_,iBlock)/1.0e6) / &
 !         (1.0 + 0.6*tmp2 + 0.2*tmp3)
     ! In w/m3/3
-    OCooling = OCooling/10.0
+    OCooling(:, :, :, iBlock) = OCooling(:, :, :, iBlock)/10.0
     ! In our special units:
-    OCooling = OCooling/TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-               (Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)*cp(:, :, 1:nAlts, iBlock))
+    OCooling(:, :, :, iBlock) = OCooling(:, :, :, iBlock)/TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+               (Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)*cp(1:nAlts, :, :, iBlock))
 
   else
 
-    OCooling = 0.0
+    OCooling(:, :, :, iBlock) = 0.0
 
   endif
 
-  RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) + OCooling
+  RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) + OCooling(:, :, :, iBlock)
   !\
   ! ---------------------------------------------------------------
   ! This calls the lower atmosphere radiation code
@@ -260,7 +256,7 @@ subroutine calc_planet_sources(iBlock)
 
 !              print*, ell_s
 
-    LowAtmosRadRate(1:nLons, 1:nLats, 1:nAlts, iBlock) = 0.0
+    LowAtmosRadRate(1:nAlts, 1:nLons, 1:nLats, iBlock) = 0.0
 
     SurfaceTemp(1:nLons, 1:nLats, iBlock) = SurfaceTemp(1:nLons, 1:nLats, iBlock) + &
                                             dSurfaceTemp(1:nLons, 1:nLats, iBlock)*DtLTERadiation
@@ -272,18 +268,18 @@ subroutine calc_planet_sources(iBlock)
       do iLon = 1, nLons
 
         !     Mars GITM ground temperature (on its grid) -------------------
-        if (minval(Altitude_GB(:, :, 0, iBlock)) .lt. 0 .or. UseTopography) then
+        if (minval(Altitude_GB(0, :, :, iBlock)) .lt. 0 .or. UseTopography) then
 
-          Temperature(iLon, iLat, 0, iBlock) = SurfaceTemp(iLon, iLat, iBlock)/ &
-                                               TempUnit(iLon, iLat, 0)
-          Temperature(iLon, iLat, -1, iBlock) = SurfaceTemp(iLon, iLat, iBlock)/ &
-                                                TempUnit(iLon, iLat, -1)
+          Temperature(0, iLon, iLat, iBlock) = SurfaceTemp(iLon, iLat, iBlock)/ &
+                                               TempUnit(0, iLon, iLat, iBlock)
+          Temperature(-1, iLon, iLat, iBlock) = SurfaceTemp(iLon, iLat, iBlock)/ &
+                                                TempUnit(-1, iLon, iLat, iBlock)
 
         endif
 
         ! Determining the top of the lower atmosphere radiative zone
         do iAlt = 1, nAlts
-          if (pressure(iLon, iLat, iAlt, iBlock)*0.01 .gt. prad) L_LAYERS = iAlt
+          if (pressure(iAlt, iLon, iLat, iBlock)*0.01 .gt. prad) L_LAYERS = iAlt
         enddo
 
         !        L_LAYERS = 20
@@ -299,9 +295,9 @@ subroutine calc_planet_sources(iBlock)
       enddo !Latitude Loop
     enddo    !Longitude Loop
 
-!!$     xLowAtmosRadRate(1:nLons,1:nLats,1:nAlts,iBlock) = &
-!!$          xLowAtmosRadRate(1:nLons,1:nLats,1:nAlts,iBlock)/&
-!!$          (TempUnit(1:nLons,1:nLats,1:nAlts))
+!!$     xLowAtmosRadRate(1:nAlts,1:nLons,1:nLats,iBlock) = &
+!!$          xLowAtmosRadRate(1:nAlts,1:nLons,1:nLats,iBlock)/&
+!!$          (TempUnit(1:nAlts,1:nLons,1:nLats,iBlock))
 
   endif
 
@@ -396,10 +392,10 @@ subroutine calc_radcooling(iBlock)
   !  Coders: M. Lopez-Valverde (2001)
   !          S. W. Bougher (2004-MTGCM15, 2007-Mars GITM)
   !  Inputs: from MarsGITM  (Pressure, Temperature, VMRCO2, VMRO, VMRN2CO)
-  !          all on MarsGITM grid (nLons,nLats,nAlts)
+  !          all on MarsGITM grid (nAlts,nLons,nLats)
   !  Inputs: from init_radcool (pnbr, ef1, ef2, co2vmr,o2pvmr,n2covmr)
   !          all on np=68 1-D NLTE code grid
-  !  Output: COOLTOT (K/sec) and RadCoolingRate(1:nLons,1:nLats,1:nAlts,iBlock)
+  !  Output: COOLTOT (K/sec) and RadCoolingRate(1:nAlts,1:nLons,1:nLats,iBlock)
   !  =======================================================================
   !
   !     subroutine nltecool(nlayer,player,tlayer,dt)
@@ -499,35 +495,35 @@ subroutine calc_radcooling(iBlock)
   !  -----------------------------------------------------------------
   ! Internal fields recast from MarsGITM
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts) :: &
+  real, dimension(1:nAlts, 1:nLons, 1:nLats) :: &
     T, P, vmrco2, vmro, vmrn2co, cooltot, mnd
 
   !     Mars GITM real temperature (on its grid)  ----------------------
 
-  T(1:nLons, 1:nLats, 1:nAlts) = &
-    Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)
+  T(1:nAlts, 1:nLons, 1:nLats) = &
+    Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   !     Mars GITM pressure in pascals  (on its grid) -------------------
 
-  P(1:nLons, 1:nLats, 1:nAlts) = &
-    Pressure(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  P(1:nAlts, 1:nLons, 1:nLats) = &
+    Pressure(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   !    Volume Mixing Ratio Calculations
 
-  mnd(1:nLons, 1:nLats, 1:nAlts) = &
-    NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock) + 1.0
+  mnd(1:nAlts, 1:nLons, 1:nLats) = &
+    NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock) + 1.0
 
-  vmro(1:nLons, 1:nLats, 1:nAlts) = &
-    NdensityS(1:nLons, 1:nLats, 1:nAlts, iO_, iBlock)/ &
-    mnd(1:nLons, 1:nLats, 1:nAlts)
-  vmrn2co(1:nLons, 1:nLats, 1:nAlts) = &
-    (NdensityS(1:nLons, 1:nLats, 1:nAlts, iCO_, iBlock) &
-     + NdensityS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock))/ &
-    mnd(1:nLons, 1:nLats, 1:nAlts)
-  vmrco2(1:nLons, 1:nLats, 1:nAlts) = &
-    NdensityS(1:nLons, 1:nLats, 1:nAlts, iCO2_, iBlock) &
-    /mnd(1:nLons, 1:nLats, 1:nAlts)
+  vmro(1:nAlts, 1:nLons, 1:nLats) = &
+    NdensityS(1:nAlts, 1:nLons, 1:nLats, iO_, iBlock)/ &
+    mnd(1:nAlts, 1:nLons, 1:nLats)
+  vmrn2co(1:nAlts, 1:nLons, 1:nLats) = &
+    (NdensityS(1:nAlts, 1:nLons, 1:nLats, iCO_, iBlock) &
+     + NdensityS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock))/ &
+    mnd(1:nAlts, 1:nLons, 1:nLats)
+  vmrco2(1:nAlts, 1:nLons, 1:nLats) = &
+    NdensityS(1:nAlts, 1:nLons, 1:nLats, iCO2_, iBlock) &
+    /mnd(1:nAlts, 1:nLons, 1:nLats)
 
   !  -----------------------------------------------------------------
   !
@@ -539,7 +535,7 @@ subroutine calc_radcooling(iBlock)
   enddo
 
   ! ****  Initialize to zero
-  cooltot(1:nLons, 1:nLats, 1:nAlts) = 0.0
+  cooltot(1:nAlts, 1:nLons, 1:nLats) = 0.0
 
   !-------------------------------------------------------------
 
@@ -550,11 +546,11 @@ subroutine calc_radcooling(iBlock)
 
       ! *****  populate 1-D arrays(nlayer) for calc_radcooling from MarsGITM
       do iAlt = 1, nlayer
-        player(iAlt) = P(iLon, iLat, iAlt)
-        tlayer(iAlt) = T(iLon, iLat, iAlt)
-        co2(iAlt) = vmrco2(iLon, iLat, iAlt)
-        o3p(iAlt) = vmro(iLon, iLat, iAlt)
-        n2co(iAlt) = vmrn2co(iLon, iLat, iAlt)
+        player(iAlt) = P(iAlt, iLon, iLat)
+        tlayer(iAlt) = T(iAlt, iLon, iLat)
+        co2(iAlt) = vmrco2(iAlt, iLon, iLat)
+        o3p(iAlt) = vmro(iAlt, iLon, iLat)
+        n2co(iAlt) = vmrn2co(iAlt, iLon, iLat)
       enddo
 
       !        interpolate escape functions (only) to nlayer grid
@@ -569,7 +565,7 @@ subroutine calc_radcooling(iBlock)
         if (player(i) .gt. PLONG .or. player(i) .lt. 4.0e-6) then
 
           hr(i) = 0.0
-          cooltot(iLon, iLat, i) = 0
+          cooltot(i, iLon, iLat) = 0
 
         else
 
@@ -637,7 +633,7 @@ subroutine calc_radcooling(iBlock)
           hr2 = -hplanck*vlight*nu2*ae2*pl2
           hr(i) = hr1 + hr2
           !        Cooling Rate (K/sec units)
-          cooltot(iLon, iLat, i) = 0.1*hr(i)*tlayer(i)/(4.4*player(i))
+          cooltot(i, iLon, iLat) = 0.1*hr(i)*tlayer(i)/(4.4*player(i))
 
         endif
 
@@ -648,8 +644,8 @@ subroutine calc_radcooling(iBlock)
   !-------------------------------------------------------------
 
 ! CO2 Cooing Rate
-  RadCoolingRate(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    -cooltot(1:nLons, 1:nLats, 1:nAlts)
+  RadCoolingRate(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    -cooltot(1:nAlts, 1:nLons, 1:nLats)
 
 !  Diagnostics
   !-----------------------------------------------------------------
@@ -658,29 +654,29 @@ subroutine calc_radcooling(iBlock)
   ! Pressure (ubar units for MTGCM compatibility)
   !-----------------------------------------------------------------
   UserData3D(:, :, :, 8, iBlock) = 0.0
-  UserData3D(1:nLons, 1:nLats, 1:nAlts, 8, iBlock) = &
-    Pressure(1:nLons, 1:nLats, 1:nAlts, iBlock)*10.0
+  UserData3D(1:nAlts, 1:nLons, 1:nLats, 8, iBlock) = &
+    Pressure(1:nAlts, 1:nLons, 1:nLats, iBlock)*10.0
   UserData3D(:, :, :, 9, iBlock) = 0.0
-  UserData3D(1:nLons, 1:nLats, 1:nAlts, 9, iBlock) = &
-    Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)
+  UserData3D(1:nAlts, 1:nLons, 1:nLats, 9, iBlock) = &
+    Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
   UserData3D(:, :, :, 10, iBlock) = 0.0
-  UserData3D(1:nLons, 1:nLats, 1:nAlts, 10, iBlock) = &
-    vmro(1:nLons, 1:nLats, 1:nAlts)
+  UserData3D(1:nAlts, 1:nLons, 1:nLats, 10, iBlock) = &
+    vmro(1:nAlts, 1:nLons, 1:nLats)
   UserData3D(:, :, :, 11, iBlock) = 0.0
-  UserData3D(1:nLons, 1:nLats, 1:nAlts, 11, iBlock) = &
-    vmrco2(1:nLons, 1:nLats, 1:nAlts)
+  UserData3D(1:nAlts, 1:nLons, 1:nLats, 11, iBlock) = &
+    vmrco2(1:nAlts, 1:nLons, 1:nLats)
 !
-  UserData1D(1, 1, :, 8) = 0.0
-  UserData1D(1, 1, 1:nAlts, 8) = Pressure(1, 1, 1:nAlts, iBlock)*10.0
-  UserData1D(1, 1, :, 9) = 0.0
-  UserData1D(1, 1, 1:nAlts, 9) = &
-    Temperature(1, 1, 1:nAlts, iBlock)* &
-    TempUnit(1, 1, 1:nAlts)
-  UserData1D(1, 1, :, 10) = 0.0
-  UserData1D(1, 1, 1:nAlts, 10) = vmro(1, 1, 1:nAlts)
-  UserData1D(1, 1, :, 11) = 0.0
-  UserData1D(1, 1, 1:nAlts, 11) = vmrco2(1, 1, 1:nAlts)
+  UserData1D(:, 1, 1, 8) = 0.0
+  UserData1D(1:nAlts, 1, 1, 8) = Pressure(1:nAlts, 1, 1, iBlock)*10.0
+  UserData1D(:, 1, 1, 9) = 0.0
+  UserData1D(1:nAlts, 1, 1, 9) = &
+    Temperature(1:nAlts, 1, 1, iBlock)* &
+    TempUnit(1:nAlts, 1, 1, iBlock)
+  UserData1D(:, 1, 1, 10) = 0.0
+  UserData1D(1:nAlts, 1, 1, 10) = vmro(1:nAlts, 1, 1)
+  UserData1D(:, 1, 1, 11) = 0.0
+  UserData1D(1:nAlts, 1, 1, 11) = vmrco2(1:nAlts, 1, 1)
   !-------------------------------------------------------------
 
   !-------------------------------------------------------------
@@ -850,10 +846,10 @@ subroutine init_isochem
   iAltMinIono = 1
 
   do iBlock = 1, nBlocks
-    do iLon = 1, nLons
-      do iLat = 1, nLats
+    do iLat = 1, nLats
+      do iLon = 1, nLons
         do ialt = 1, nAlts
-          if (Altitude_GB(iLon, iLat, ialt, iBlock)/1000.0 .le. AltMinIono) &
+          if (Altitude_GB(ialt, iLon, iLat, iBlock)/1000.0 .le. AltMinIono) &
             iAltMinIono(iLon, iLat, iBlock) = iAlt
           if (ialtminiono(ilon, ilat, iblock) .lt. 1) ialtminiono(ilon, ilat, iblock) = 1
         enddo
@@ -882,7 +878,7 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
   integer :: First
   real :: PEddyMax
   real :: NEddyMax(nLons, nLats)
-  real :: EddyProfile(nLons, nLats, -1:nAlts + 2)
+  real :: EddyProfile(-1:nAlts + 2, nLons, nLats)
 
   real :: KMax
   real :: KMin
@@ -921,11 +917,11 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
 
       do iAlt = 1, nAlts
 
-        if (Pressure(iLon, iLat, iAlt, iBlock) > PEddyMax) then
+        if (Pressure(iAlt, iLon, iLat, iBlock) > PEddyMax) then
           cycle
         else
           if (First == 0) then
-            NEddyMax(iLon, iLat) = NDensity(iLon, iLat, iAlt, iBlock)
+            NEddyMax(iLon, iLat) = NDensity(iAlt, iLon, iLat, iBlock)
             First = 1
           endif
         endif
@@ -939,28 +935,28 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
 
   ! Next, extend the profile downward as 1/sqrt(N) and put a lower bound of 100 m^2/s
 
-  do iAlt = -1, nAlts + 2
-    do iLat = 1, nLats
-      do iLon = 1, nLons
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      do iAlt = -1, nAlts + 2
 
         ! Krasnopolsky et al. [2005] Helium modeling
-!              KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) =  &
-!                   (1.0e-04)*(1.8e+13)/sqrt( (1.0e-06)*NDensity(iLon,iLat,iAlt,iBlock))
+!              KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) =  &
+!                   (1.0e-04)*(1.8e+13)/sqrt( (1.0e-06)*NDensity(iAlt,iLon,iLat,iBlock))
 
-        KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = &
-          KMax*sqrt(NEddyMax(iLon, iLat)/NDensity(iLon, iLat, iAlt, iBlock))
+        KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = &
+          KMax*sqrt(NEddyMax(iLon, iLat)/NDensity(iAlt, iLon, iLat, iBlock))
         !
               !! \
               !! This gives an upper bound of Kmax
-        KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = &
-          min(KMax, KappaEddyDiffusion(iLon, iLat, iAlt, iBlock))
+        KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = &
+          min(KMax, KappaEddyDiffusion(iAlt, iLon, iLat, iBlock))
 
-        KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = &
-          max(KMin, KappaEddyDiffusion(iLon, iLat, iAlt, iBlock))
+        KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = &
+          max(KMin, KappaEddyDiffusion(iAlt, iLon, iLat, iBlock))
         !
               !! This gives an lower bound of Kmin
-!             KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) = &
-!                  max(100.0e+02, KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) )
+!             KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) = &
+!                  max(100.0e+02, KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) )
         !
 
       enddo
@@ -1006,23 +1002,23 @@ subroutine calc_gw(iBlock)
   cpco2 = 3.5*RGAS*1.0E-07*AMU/Mass(iCO2_)*1000.
 
   !   MAIN DO LOOPS... OVER LONGITUDE AND LATITUDE
-  GWAccel(:, :, :, :) = 0.0
+  GWAccel(:, :, :, :, iBlock) = 0.0
 
   if (CurrentTime - StartTime .lt. 3600) then
     return
   endif
-  do ilon = 1, nLons
-    do ilat = 1, nLats
+  do ilat = 1, nLats
+    do ilon = 1, nLons
 
-      gravsfc = -Gravity_GB(ilon, ilat, 1, iBlock)
+      gravsfc = -Gravity_GB(1, ilon, ilat, iBlock)
 
 !   FILL LOCAL VERTICAL VECTORS FROM GITM ARRAY VALUES
 
-      U = Velocity(iLon, iLat, 1:nAlts, iEast_, iBlock) + 1.0E-4
-      rhogw = Rho(ilon, ilat, 1:nAlts, iBlock) ! Is this correct ??
+      U = Velocity(1:nAlts, iLon, iLat, iEast_, iBlock) + 1.0E-4
+      rhogw = Rho(1:nAlts, ilon, ilat, iBlock) ! Is this correct ??
 
-      geot = Altitude_GB(ilon, ilat, 1:nAlts, iBlock) ! Is this correct ?
-      T = Temperature(ilon, ilat, 1:nAlts, iBlock)*TempUnit(ilon, ilat, 1:nAlts)
+      geot = Altitude_GB(1:nAlts, ilon, ilat, iBlock) ! Is this correct ?
+      T = Temperature(1:nAlts, ilon, ilat, iBlock)*TempUnit(1:nAlts, ilon, ilat, iBlock)
       pz = rhogw*RCO2*t
       THETA = t*(psfc/pz)**(RCO2/CpCO2)
 
@@ -1105,7 +1101,7 @@ subroutine calc_gw(iBlock)
 
       do 22 nl = 1, nlay - 1
 
-        gravv = -Gravity_GB(ilon, ilat, nl, iBlock)
+        gravv = -Gravity_GB(nl, ilon, ilat, iBlock)
 
         !    DO NOT IMPLEMENT WAVE PROPAGATION (more properly, 'BREAKING')
         !    WITHIN THE BOTTOM ONE MODEL LAYER(S)
@@ -1144,7 +1140,7 @@ subroutine calc_gw(iBlock)
             !   and a positive value indicates an eastward accaleration
 
             dudt(nl) = -dstress(nl)/((plev(nl) - plev(nl + 1))/gravv)
-            GWAccel(ilon, ilat, nl, iEast_) = dudt(nl)*Dt
+            GWAccel(nl, ilon, ilat, iEast_, iBlock) = dudt(nl)*Dt
 
             !       set dh(nl) and dhsat(nl) values to -9.99 in this CRITICAL LAYER
             !     occurrence to easily help identify such layers
@@ -1298,7 +1294,7 @@ subroutine calc_gw(iBlock)
         !  subroutine GW... the  "goto 22" statement would bypass the GWAccel
         !  assignment below, as would a   "goto 6"  statement
 
-        GWAccel(ilon, ilat, nl, iEast_) = dudt(nl)*Dt
+        GWAccel(nl, ilon, ilat, iEast_, iBlock) = dudt(nl)*Dt
 
 22      continue
 
@@ -1322,7 +1318,7 @@ subroutine calc_gw(iBlock)
         endif
 
         !  Populate the top active layer of the GWAccel  array
-        GWAccel(ilon, ilat, nlay, iEast_) = dudt(nlay)*Dt
+        GWAccel(nlay, ilon, ilat, iEast_, iBlock) = dudt(nlay)*Dt
         !  Now, write out results...
 !           do nl=1,nlay
 !              print *, u(nl),pz(nl),t(nl),theta(nl),dz(nl), &
@@ -1346,8 +1342,8 @@ subroutine calc_gw(iBlock)
     !  Set all GWAccel values to zero.. so there will be
     ! no effect upon the zonal wind speed, but all components
     ! of this subroutine will have been exercised
-    GWAccel = 0.0
-!     write(*,*) GWAccel(1,1,:,1)
+    GWAccel(:, :, :, :, iBlock) = 0.0
+!     write(*,*) GWAccel(:,1,1,1,iBlock)
     END subroutine CALC_GW
 
     !---------------------------------------------------------+
@@ -1361,15 +1357,15 @@ subroutine calc_gw(iBlock)
       !  Coders: Bob Haberle and Jim Schaeffer (2001)
       !          Converted to Mars GITM by S. M. Nelli (2007)
       !  Inputs: from MarsGITM  (Pressure, Temperature)
-      !          all on MarsGITM grid (nLons,nLats,nAlts)
-      !  Output: LowAtmosRadRate(1:nLons,1:nLats,1:nAlts,iBlock)
-      !        **lowatmosradrate(iLon,iLat,L_NLAYRAD-L1,iBlock)=TOTAL(L1)
-      !        : qnirtot(1:nLons,1:nLats,1:nAlts,iBlock)
-      !        **qnirtot(iLon,iLat,L_NLAYRAD-L1,iBlock)= HEATING(L1)/XLTECORRECTION(L1)
-      !        : qnirlte(1:nLons,1:nLats,1:nAlts,iBlock)
-      !        **qnirlte(iLon,iLat,L_NLAYRAD-L1,iBlock)= HEATING(L1)
-      !        : cirlte(1:nLons,1:nLats,1:nAlts,iBlock)
-      !        **cirlte(iLon,iLat,L_NLAYRAD-L1,iBlock)= GREENHOUSE(L1)*COOLCORRECTION(L1)
+      !          all on MarsGITM grid (nAlts,nLons,nLats)
+      !  Output: LowAtmosRadRate(1:nAlts,1:nLons,1:nLats,iBlock)
+      !        **lowatmosradrate(L_NLAYRAD-L1,iLon,iLat,iBlock)=TOTAL(L1)
+      !        : qnirtot(1:nAlts,1:nLons,1:nLats,iBlock)
+      !        **qnirtot(L_NLAYRAD-L1,iLon,iLat,iBlock)= HEATING(L1)/XLTECORRECTION(L1)
+      !        : qnirlte(1:nAlts,1:nLons,1:nLats,iBlock)
+      !        **qnirlte(L_NLAYRAD-L1,iLon,iLat,iBlock)= HEATING(L1)
+      !        : cirlte(1:nAlts,1:nLons,1:nLats,iBlock)
+      !        **cirlte(L_NLAYRAD-L1,iLon,iLat,iBlock)= GREENHOUSE(L1)*COOLCORRECTION(L1)
       !        : all K/sec
       !        : Last Revised :  11-10-28 S. W. Bougher
       !  =======================================================================
@@ -1446,13 +1442,13 @@ subroutine calc_gw(iBlock)
       !     Mars GITM real temperature (on its grid)  ----------------------
 
       T(1:nAlts) = &
-        Temperature(iLon, iLat, 1:nAlts, iBlock)* &
-        TempUnit(iLon, iLat, 1:nAlts)
+        Temperature(1:nAlts, iLon, iLat, iBlock)* &
+        TempUnit(1:nAlts, iLon, iLat, iBlock)
 
       !     Mars GITM pressure in mbars  (on its grid) -------------------
 
       P(1:nAlts) = &
-        Pressure(iLon, iLat, 1:nAlts, iBlock)*0.01
+        Pressure(1:nAlts, iLon, iLat, iBlock)*0.01
 
       !C              RADIATIVE CALCULATIONS.
 
@@ -1462,9 +1458,9 @@ subroutine calc_gw(iBlock)
 
       CALL FILLPT(P, T, L_LEVELS, L_LAYERS, &
                   SurfaceTemp(iLon, iLat, iBlock), altmin, &
-                  altitude_GB(iLon, iLat, 1:nAlts, iBlock), &
-                  PLEV, TLEV, PMID, TMID, pressure(iLon, iLat, 0, iBlock), &
-                  altitude_GB(iLon, iLat, 0, iBlock))
+                  altitude_GB(1:nAlts, iLon, iLat, iBlock), &
+                  PLEV, TLEV, PMID, TMID, pressure(0, iLon, iLat, iBlock), &
+                  altitude_GB(0, iLon, iLat, iBlock))
       !
       ! Determining the top of the lower atmosphere radiative zone
       ptrop = plev(3)
@@ -1637,13 +1633,13 @@ subroutine calc_gw(iBlock)
 
         fluxid(L1) = FMNETI(L) - FMNETI(L - 1)
         fluxvd(L1) = FMNETV(L) - FMNETV(L - 1)
-        HEATING(L1) = fluxvd(L - 1)*(-gravity_GB(iLon, iLat, L_NLAYRAD - L1, iBlock))/ &
+        HEATING(L1) = fluxvd(L - 1)*(-gravity_GB(L_NLAYRAD - L1, iLon, iLat, iBlock))/ &
                       (HeatCapacityCO2*100.0*(PLEV(2*L + 1) - PLEV(2*L - 1)))
 !if (iproc .eq. 21 .and. ilon .eq. 1 .and. ilat .eq. 4) then
 !   write(*,*)"LATM: ", fluxvd(l1),fmnetv(l)
 !endif
 
-        GREENHOUSE(L1) = fluxid(L - 1)*(-gravity_GB(iLon, iLat, L_NLAYRAD - L1, iBlock))/ &
+        GREENHOUSE(L1) = fluxid(L - 1)*(-gravity_GB(L_NLAYRAD - L1, iLon, iLat, iBlock))/ &
                          (HeatCapacityCO2*100.0*(PLEV(2*L + 1) - PLEV(2*L - 1)))
 
         TOTAL(L1) = (HEATING(L1)/XLTECORRECTION(L1)) + &
@@ -1660,11 +1656,11 @@ subroutine calc_gw(iBlock)
         HEATING(1) = 0.0
         HEATING(2) = 0.0
 
-        lowatmosradrate(iLon, iLat, L_NLAYRAD - L1, iBlock) = TOTAL(L1)
-!      qnirlte(iLon,iLat,L_NLAYRAD-L1,iBlock)= XLTECORRECTION(L1)
-        qnirlte(iLon, iLat, L_NLAYRAD - L1, iBlock) = HEATING(L1)
-        qnirtot(iLon, iLat, L_NLAYRAD - L1, iBlock) = HEATING(L1)/XLTECORRECTION(L1)
-        cirlte(iLon, iLat, L_NLAYRAD - L1, iBlock) = GREENHOUSE(L1)*COOLCORRECTION(L1)
+        lowatmosradrate(L_NLAYRAD - L1, iLon, iLat, iBlock) = TOTAL(L1)
+!      qnirlte(L_NLAYRAD-L1,iLon,iLat,iBlock)= XLTECORRECTION(L1)
+        qnirlte(L_NLAYRAD - L1, iLon, iLat, iBlock) = HEATING(L1)
+        qnirtot(L_NLAYRAD - L1, iLon, iLat, iBlock) = HEATING(L1)/XLTECORRECTION(L1)
+        cirlte(L_NLAYRAD - L1, iLon, iLat, iBlock) = GREENHOUSE(L1)*COOLCORRECTION(L1)
 
         dSubsurfaceTemp(iLon, iLat, iBlock) = -2.0*PI/sqrt(Pa*PdM)* &
                                               (SubsurfaceTemp(iLon, iLat, iBlock) - &

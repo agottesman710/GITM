@@ -9,7 +9,11 @@ module ModEUV
 
   implicit none
 
-  real, dimension(nLons, nLats, nAlts) :: xSolar, ySolar
+  ! Stage A layout: 3D arrays are (alt, lon, lat, [n,] iBlock), 2D arrays are
+  ! (lon, lat, iBlock). All are allocated in init_mod_euv with nBlocksMax.
+
+  ! (nAlts, nLons, nLats, nBlocksMax)
+  real, allocatable, dimension(:, :, :, :) :: xSolar, ySolar
 
   real, allocatable :: HeatingEfficiency_CB(:, :, :, :)
   real, allocatable :: eHeatingEfficiency_CB(:, :, :, :)
@@ -23,7 +27,8 @@ module ModEUV
   ! Defines when we are in the "shadow"
   real, parameter :: ChapmanShadow = 1.0e26
 
-  real, dimension(nLons, nLats, nBlocksMax) :: &
+  ! (nLons, nLats, nBlocksMax)
+  real, allocatable, dimension(:, :, :) :: &
     Sza, cosSza, sinSza, AveCosSza
 
   real :: SunPlanetDistance
@@ -161,6 +166,7 @@ module ModEUV
   integer, parameter :: Num_NightWaveLens = 4
 
   real, allocatable :: nEuvIonRateS(:, :, :, :, :)
+  ! nighteuvflux(Num_NightWaveLens, nLons, nLats, nBlocksMax): unchanged layout
   real, allocatable :: nighteuvflux(:, :, :, :)
 
   real :: night_photoion(Num_NightWaveLens, nIons - 1)
@@ -1560,24 +1566,52 @@ contains
   subroutine init_mod_euv
 
     if (allocated(HeatingEfficiency_CB)) RETURN
-    allocate(HeatingEfficiency_CB(nLons, nLats, nAlts, nBlocks))
-    allocate(eHeatingEfficiency_CB(nLons, nLats, nAlts, nBlocks))
-    allocate(EuvIonRate(nLons, nLats, nAlts, nBlocks))
-    allocate(EuvTotal(nLons, nLats, nAlts, nBlocks))
-    allocate(EuvIonRateS(nLons, nLats, nAlts, nIons, nBlocks))
+    allocate(HeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax))
+    allocate(eHeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax))
+    allocate(EuvIonRate(nAlts, nLons, nLats, nBlocksMax))
+    allocate(EuvTotal(nAlts, nLons, nLats, nBlocksMax))
+    allocate(EuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax))
     EuvIonRateS = 0.0
-    allocate(EuvDissRateS(nLons, nLats, nAlts, nSpeciesTotal, nBlocks))
+    allocate(EuvDissRateS(nAlts, nLons, nLats, nSpeciesTotal, nBlocksMax))
     EuvDissRateS = 0.0
-    allocate(Chapman(nLons, nLats, nAlts, nSpecies, nBlocks))
+    allocate(Chapman(nAlts, nLons, nLats, nSpecies, nBlocksMax))
     Chapman = ChapmanShadow
-    allocate(CO2_Abs_Fac(nLons, nLats, nAlts, Num_Wavelengths_High, nBlocks))
-    allocate(nEuvIonRateS(nLons, nLats, nAlts, nIons, nBlocks))
+    allocate(CO2_Abs_Fac(nAlts, nLons, nLats, Num_Wavelengths_High, nBlocksMax))
+    allocate(nEuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax))
     nEuvIonRateS = 0.0
-    allocate(nighteuvflux(Num_NightWaveLens, nLons, nLats, nBlocks))
-    allocate(CH4PERateS(nLons, nLats, nAlts, 11, nBlocks))
-    allocate(N2PERateS(nLons, nLats, nAlts, 3, nBlocks))
-    allocate(O2PERateS(nLons, nLats, nAlts, 3, nBlocks))
-    allocate(OPERateS(nLons, nLats, nAlts, 3, nBlocks))
+    allocate(nighteuvflux(Num_NightWaveLens, nLons, nLats, nBlocksMax))
+    allocate(CH4PERateS(nAlts, nLons, nLats, 11, nBlocksMax))
+    allocate(N2PERateS(nAlts, nLons, nLats, 3, nBlocksMax))
+    allocate(O2PERateS(nAlts, nLons, nLats, 3, nBlocksMax))
+    allocate(OPERateS(nAlts, nLons, nLats, 3, nBlocksMax))
+
+    ! Formerly static arrays (zero-initialized, as static storage was):
+    allocate(xSolar(nAlts, nLons, nLats, nBlocksMax))
+    xSolar = 0.0
+    allocate(ySolar(nAlts, nLons, nLats, nBlocksMax))
+    ySolar = 0.0
+    allocate(Sza(nLons, nLats, nBlocksMax))
+    Sza = 0.0
+    allocate(cosSza(nLons, nLats, nBlocksMax))
+    cosSza = 0.0
+    allocate(sinSza(nLons, nLats, nBlocksMax))
+    sinSza = 0.0
+    allocate(AveCosSza(nLons, nLats, nBlocksMax))
+    AveCosSza = 0.0
+
+    ! Zero-initialize every array that has no explicit initial value, so that
+    ! unused blocks (iBlock > nBlocks) hold defined values:
+    HeatingEfficiency_CB = 0.0
+    eHeatingEfficiency_CB = 0.0
+    EuvIonRate = 0.0
+    EuvTotal = 0.0
+    CO2_Abs_Fac = 0.0
+    nighteuvflux = 0.0
+    CH4PERateS = 0.0
+    N2PERateS = 0.0
+    O2PERateS = 0.0
+    OPERateS = 0.0
+
   end subroutine init_mod_euv
   !=========================================================================
   subroutine clean_mod_euv
@@ -1597,6 +1631,7 @@ contains
     deallocate(N2PERateS)
     deallocate(O2PERateS)
     deallocate(OPERateS)
+    deallocate(xSolar, ySolar, Sza, cosSza, sinSza, AveCosSza)
   end subroutine clean_mod_euv
   !=========================================================================
 end module ModEUV

@@ -26,95 +26,95 @@ subroutine calc_thermal_conduction(iBlock)
   integer, intent(in) :: iBlock
   integer :: iErr
 
-  real :: Rho110(nLons, nLats, 0:nAlts + 1)
-  real :: tmp2(nLons, nLats, 0:nAlts + 1)
+  real :: Rho110(0:nAlts + 1, nLons, nLats)
+  real :: tmp2(0:nAlts + 1, nLons, nLats)
 
   ! NeuBCS used for Conduction and Bulk Winds
   logical ::NeuBCS                      ! Set to true if you want Neumann BCs
 
-  real :: Prandtl(nLons, nLats, 0:nalts + 1)
+  real :: Prandtl(0:nalts + 1, nLons, nLats)
 
   ! Sub-timestep used in the multi-step conduction
   real :: DtCSLocal
 
   ! Temperature variables
-  real :: TemperatureStage1(1:nLons, 1:nLats, -1:nAlts + 2) = 0.0
-  real :: TemperatureH(1:nLons, 1:nLats, -1:nAlts + 2)
-  real :: TemperatureF(1:nLons, 1:nLats, -1:nAlts + 2)
+  real :: TemperatureStage1(-1:nAlts + 2, 1:nLons, 1:nLats) = 0.0
+  real :: TemperatureH(-1:nAlts + 2, 1:nLons, 1:nLats)
+  real :: TemperatureF(-1:nAlts + 2, 1:nLons, 1:nLats)
 
-  real :: TmpTemp(nLons, nLats, -1:nAlts + 2)
-  real :: TmpDiff(nLons, nLats, 0:nAlts + 1)
-  real :: TmpMulFac(nLons, nLats, 0:nAlts + 1)
+  real :: TmpTemp(-1:nAlts + 2, nLons, nLats)
+  real :: TmpDiff(0:nAlts + 1, nLons, nLats)
+  real :: TmpMulFac(0:nAlts + 1, nLons, nLats)
 
   if (iDebugLevel > 4) write(*, *) "=====> conduction", iproc
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
 
-  Rho110 = Rho(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  Rho110 = Rho(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ! Note: Neumann = .true. is needed if you want
   ! the gradient to be zero at the top.
 
   NeuBCS = .true.  ! Use Neumann Boundary Conditions
 
-  tmp2 = Rho110*cp(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  tmp2 = Rho110*cp(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   if (UseTurbulentCond) then
     Prandtl = &
-      KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)* &
+      KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)* &
       Rho110* &
-      Cp(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+      Cp(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
   else
     Prandtl = 0.0
   endif
 
   DtCSLocal = Dt/2.0
-  TmpTemp = Temperature(1:nLons, 1:nLats, -1:nAlts + 2, iBlock)* &
-            TempUnit(1:nLons, 1:nLats, -1:nAlts + 2)
-  TmpDiff = KappaTemp(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) + &
-            Prandtl(1:nLons, 1:nLats, 0:nAlts + 1)
+  TmpTemp = Temperature(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)* &
+            TempUnit(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)
+  TmpDiff = KappaTemp(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+            Prandtl(0:nAlts + 1, 1:nLons, 1:nLats)
 
   call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
-                          TmpTemp, TmpDiff, tmp2, MoleConduction)
+                          TmpTemp, TmpDiff, tmp2, MoleConduction(:, :, :, iBlock))
 
-  TemperatureStage1(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) + &
-    MoleConduction(1:nLons, 1:nLats, 0:nAlts + 1)/ &
-    TempUnit(1:nLons, 1:nLats, 0:nAlts + 1)
+  TemperatureStage1(0:nAlts + 1, 1:nLons, 1:nLats) = &
+    Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+    MoleConduction(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)/ &
+    TempUnit(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   DtCSLocal = Dt/2.0
-  TmpTemp = TemperatureStage1(1:nLons, 1:nLats, -1:nAlts + 2)* &
-            TempUnit(1:nLons, 1:nLats, -1:nAlts + 2)
-  TmpDiff = KappaTemp(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) + &
-            Prandtl(1:nLons, 1:nLats, 0:nAlts + 1)
+  TmpTemp = TemperatureStage1(-1:nAlts + 2, 1:nLons, 1:nLats)* &
+            TempUnit(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)
+  TmpDiff = KappaTemp(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+            Prandtl(0:nAlts + 1, 1:nLons, 1:nLats)
 
   call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
-                          TmpTemp, TmpDiff, tmp2, MoleConduction)
+                          TmpTemp, TmpDiff, tmp2, MoleConduction(:, :, :, iBlock))
 
-  TemperatureH(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    TemperatureStage1(1:nLons, 1:nLats, 0:nAlts + 1) + &
-    MoleConduction(1:nLons, 1:nLats, 0:nAlts + 1)/ &
-    TempUnit(1:nLons, 1:nLats, 0:nAlts + 1)
+  TemperatureH(0:nAlts + 1, 1:nLons, 1:nLats) = &
+    TemperatureStage1(0:nAlts + 1, 1:nLons, 1:nLats) + &
+    MoleConduction(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)/ &
+    TempUnit(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ! Full Time Step Update
   DtCSLocal = Dt
-  TmpTemp = Temperature(1:nLons, 1:nLats, -1:nAlts + 2, iBlock)* &
-            TempUnit(1:nLons, 1:nLats, -1:nAlts + 2)
-  TmpDiff = KappaTemp(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) + &
-            Prandtl(1:nLons, 1:nLats, 0:nAlts + 1)
+  TmpTemp = Temperature(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)* &
+            TempUnit(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)
+  TmpDiff = KappaTemp(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+            Prandtl(0:nAlts + 1, 1:nLons, 1:nLats)
 
   call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
-                          TmpTemp, TmpDiff, tmp2, MoleConduction)
+                          TmpTemp, TmpDiff, tmp2, MoleConduction(:, :, :, iBlock))
 
-  TemperatureF(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) + &
-    MoleConduction(1:nLons, 1:nLats, 0:nAlts + 1)/ &
-    TempUnit(1:nLons, 1:nLats, 0:nAlts + 1)
+  TemperatureF(0:nAlts + 1, 1:nLons, 1:nLats) = &
+    Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+    MoleConduction(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)/ &
+    TempUnit(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ! Note that Conduction is the net temperature update
-  Conduction(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    (2.0*TemperatureH(1:nLons, 1:nLats, 0:nAlts + 1) - &
-     TemperatureF(1:nLons, 1:nLats, 0:nAlts + 1)) - &
-    Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  Conduction(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) = &
+    (2.0*TemperatureH(0:nAlts + 1, 1:nLons, 1:nLats) - &
+     TemperatureF(0:nAlts + 1, 1:nLons, 1:nLats)) - &
+    Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
 end subroutine calc_thermal_conduction
 
@@ -125,7 +125,7 @@ end subroutine calc_thermal_conduction
 subroutine calc_conduction_1d(iBlock, DtIn, NeuBCS, Quantity, Diff, MulFac, dTdt_cond)
 
   use ModSizeGitm
-  use ModGITM, only: dAlt_GB, Latitude, Longitude, Altitude_GB, RadialDistance_GB
+  use ModGITM, only: dAlt_GB, Altitude_GB, RadialDistance_GB
   use ModConstants
 
   implicit none
@@ -133,10 +133,10 @@ subroutine calc_conduction_1d(iBlock, DtIn, NeuBCS, Quantity, Diff, MulFac, dTdt
   integer, intent(in) :: iBlock
   real, intent(in)    :: DtIn
   logical, intent(in) :: NeuBCS
-  real, intent(in)    :: Quantity(nLons, nLats, -1:nAlts + 2)
-  real, intent(in)    :: Diff(nLons, nLats, 0:nAlts + 1)
-  real, intent(in)    :: MulFac(nLons, nLats, 0:nAlts + 1)
-  real, intent(out)   :: dTdt_cond(nLons, nLats, 0:nAlts + 1)
+  real, intent(in)    :: Quantity(-1:nAlts + 2, nLons, nLats)
+  real, intent(in)    :: Diff(0:nAlts + 1, nLons, nLats)
+  real, intent(in)    :: MulFac(0:nAlts + 1, nLons, nLats)
+  real, intent(out)   :: dTdt_cond(0:nAlts + 1, nLons, nLats)
 
   real, dimension(0:nAlts + 1) :: &
     m, du, r, du12, du22, dl, lou, dlou, di, r2
@@ -149,19 +149,19 @@ subroutine calc_conduction_1d(iBlock, DtIn, NeuBCS, Quantity, Diff, MulFac, dTdt
   call start_timing("conduction_1d")
   call report("calc_conduction_1d", 3)
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
-      tempold = Quantity(iLon, iLat, 0:nAlts + 1)
+      tempold = Quantity(0:nAlts + 1, iLon, iLat)
 
-      r2 = RadialDistance_GB(iLon, iLat, 0:nAlts + 1, iBlock)**2
-      di = diff(iLon, iLat, :)*r2
+      r2 = RadialDistance_GB(0:nAlts + 1, iLon, iLat, iBlock)**2
+      di = diff(:, iLon, iLat)*r2
 
-      m = DtIn/(MulFac(iLon, iLat, 0:nAlts + 1)*r2)
-      du = Altitude_GB(iLon, iLat, 1:nAlts + 2, iBlock) - &
-           Altitude_GB(iLon, iLat, 0:nAlts + 1, iBlock)
-      dl = Altitude_GB(iLon, iLat, 0:nAlts + 1, iBlock) - &
-           Altitude_GB(iLon, iLat, -1:nAlts + 0, iBlock)
+      m = DtIn/(MulFac(0:nAlts + 1, iLon, iLat)*r2)
+      du = Altitude_GB(1:nAlts + 2, iLon, iLat, iBlock) - &
+           Altitude_GB(0:nAlts + 1, iLon, iLat, iBlock)
+      dl = Altitude_GB(0:nAlts + 1, iLon, iLat, iBlock) - &
+           Altitude_GB(-1:nAlts + 0, iLon, iLat, iBlock)
       r = du/dl
 
       du12 = du*du*(1 + r)*(1 + r)
@@ -231,8 +231,8 @@ subroutine calc_conduction_1d(iBlock, DtIn, NeuBCS, Quantity, Diff, MulFac, dTdt
         temp(iAlt) = dp(iAlt) - cp(iAlt)*temp(iAlt + 1)
       enddo
 
-      dTdt_cond(iLon, iLat, 0:nAlts + 1) = &
-        temp(0:nAlts + 1) - Quantity(iLon, iLat, 0:nAlts + 1)
+      dTdt_cond(0:nAlts + 1, iLon, iLat) = &
+        temp(0:nAlts + 1) - Quantity(0:nAlts + 1, iLon, iLat)
 
     enddo
   enddo

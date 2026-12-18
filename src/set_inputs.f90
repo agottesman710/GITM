@@ -18,15 +18,17 @@ subroutine set_inputs
 
   use ModInputs
   use ModSizeGitm
-  use ModGITM, only: iProc, f107_est, f107a_est, f107_msis, f107a_msis, &
+  use ModGITM, only: iProc, nProcs, f107_est, f107a_est, f107_msis, f107a_msis, &
                      PhotoElectronHeatingEfficiency_est, EDC_est
   use ModTime
   use ModPlanet
   use ModSatellites
   use ModRCMR
-  use ModIE
+  use ModIEGITM
   use ModErrors
   use ModIoUnit, only: UnitTmp_
+  use ModOutputBackend, only: requestedBackendName
+  use ModGitmGeometry, only: UseGenericOps, IsLonLatGrid, nRootPanel
 
   implicit none
 
@@ -37,7 +39,7 @@ subroutine set_inputs
   integer :: iDebugProc = 0
   character(len=iCharLen_) :: cLine
   integer :: iLine, iSpecies, iSat
-  integer :: i, iError, iOutputTypes, iErrorFile, iFreq, iFile
+  integer :: i, iError, iOutputTypes, iErrorFile, iFreq, iFile, iTmp, iErrorTmp
   integer, dimension(7) :: iTimeEnd
   integer :: iUnitFile = UnitTmp_
 
@@ -725,6 +727,10 @@ subroutine set_inputs
         if (index(cPotentialModel, 'zero') == 0) &
           doStopIfNoPotential = .true.
 
+        ! The SWMF spectrum aurora
+        if (index(cAuroralModel, 'spec') /= 0) &
+          UseSpectrumAurora = .true.
+
       case ("#AMIEFILES")
         call read_in_string(cAMIEFileNorth, iError)
         call read_in_string(cAMIEFileSouth, iError)
@@ -1332,29 +1338,16 @@ subroutine set_inputs
 
       case ("#APEX")
 
-        if (IsFramework .and. UseApex) then
-          if (iDebugLevel >= 0) then
-            write(*, *) "---------------------------------------"
-            write(*, *) "-  While using Framework, you can not -"
-            write(*, *) "-   use APEX coordinates, sorry.      -"
-            write(*, *) "-          Ignoring                   -"
-            write(*, *) "---------------------------------------"
-          endif
-          UseApex = .false.
-        else
+        call read_in_logical(UseApex, iError)
 
-          call read_in_logical(UseApex, iError)
-
-          if (iError /= 0) then
-            write(*, *) 'Incorrect format for #APEX:'
-            write(*, *) ''
-            write(*, *) '#APEX'
-            write(*, *) 'UseApex (logical)'
-            write(*, *) '        Sets whether to use a realistic magnetic'
-            write(*, *) '        field (T) or a dipole (F)'
-            IsDone = .true.
-          endif
-
+        if (iError /= 0) then
+          write(*, *) 'Incorrect format for #APEX:'
+          write(*, *) ''
+          write(*, *) '#APEX'
+          write(*, *) 'UseApex (logical)'
+          write(*, *) '        Sets whether to use a realistic magnetic'
+          write(*, *) '        field (T) or a dipole (F)'
+          IsDone = .true.
         endif
 
       case ("#ALTITUDE")
@@ -1400,6 +1393,35 @@ subroutine set_inputs
           IsDHFactorSet = .true.
         endif
 
+      case ("#GRIDBLOCK", "#GRIDBLOCKALL")
+        ! As in BATSRUS: the maximum number of blocks per processor
+        ! (#GRIDBLOCK) or in total (#GRIDBLOCKALL, divided over the
+        ! processors). It sizes every block array, so it is read only before
+        ! the grid exists (the restart header does not contain it).
+        call read_in_int(iTmp, iError)
+        if (iError == 0 .and. iTmp < 1) iError = 1
+        if (iError /= 0) then
+          write(*, *) 'Incorrect format for '//trim(cLine)//':'
+          write(*, *) '#GRIDBLOCK'
+          write(*, *) 'MaxBlock      (integer, blocks per processor)'
+          write(*, *) 'or'
+          write(*, *) '#GRIDBLOCKALL'
+          write(*, *) 'MaxBlockAll   (integer, blocks on all processors)'
+          IsDone = .true.
+        else
+          if (cLine == "#GRIDBLOCKALL") iTmp = 1 + (iTmp - 1)/nProcs
+          if (allocated(Unused_B)) then
+            if (iTmp /= nBlocksMax) then
+              write(*, *) trim(cLine)//' cannot change the number of '// &
+                'blocks after the grid is built: ', nBlocksMax, iTmp
+              iError = 1
+              IsDone = .true.
+            endif
+          else
+            nBlocksMax = iTmp
+          endif
+        endif
+
       case ("#GRID")
         if (nLats == 1 .and. nLons == 1) Is1D = .true.
         call read_in_int(nBlocksLon, iError)
@@ -1431,8 +1453,8 @@ subroutine set_inputs
           write(*, *) 'If LatStart and LatEnd are set to < -90 and'
           write(*, *) '> 90, respectively, then GITM does a whole'
           write(*, *) 'sphere.  If not, it models between the two.'
-          write(*, *) 'If you want to do 1-D, set nLons=1, nLats=1 in'
-          write(*, *) 'ModSizeGitm.f90, then recompile, then set LatStart'
+          write(*, *) 'If you want to do 1-D, configure with nLons=1, nLats=1'
+          write(*, *) '(Config.pl -g=1,1,50,1), then recompile, then set LatStart'
           write(*, *) 'and LonStart to the point on the Globe you want'
           write(*, *) 'to model.'
           write(*, *) '#GRID'
@@ -1512,6 +1534,48 @@ subroutine set_inputs
         endif
         AltMinUniform = AltMinUniform*1000.0
 
+      case ("#GEOMETRYOPS")
+        ! Horizontal operators: 'legacy' (GITM's lon-lat formulas with their
+        ! limits near the poles) or 'generic' (only the per-cell metric of
+        ! ModGitmGeometry, as on a cubed sphere)
+        cTempLine = 'legacy'
+        call read_in_string(cTempLine, iError)
+        select case (cTempLine)
+        case ('legacy')
+          UseGenericOps = .false.
+        case ('generic')
+          UseGenericOps = .true.
+        case default
+          iError = 1
+        end select
+        if (iError /= 0) then
+          write(*, *) 'Incorrect format for #GEOMETRYOPS:'
+          write(*, *) '#GEOMETRYOPS'
+          write(*, *) 'legacy        TypeOps (legacy or generic)'
+          IsDone = .true.
+        endif
+
+      case ("#GRIDCUBE")
+        ! The cubed sphere grid (BATL 'cubedsphere6'): 6 panels with
+        ! nRootPanel x nRootPanel root blocks each, the full sphere. It
+        ! replaces #GRID and uses the generic horizontal operators.
+        call read_in_int(nRootPanel, iError)
+        if (iError == 0 .and. nRootPanel < 1) iError = 1
+        if (iError /= 0) then
+          write(*, *) 'Incorrect format for #GRIDCUBE:'
+          write(*, *) '#GRIDCUBE'
+          write(*, *) '1             nRootPanel (integer, >= 1)'
+          IsDone = .true.
+        else
+          IsLonLatGrid = .false.
+          UseGenericOps = .true.
+          nBlocksLon = 6*nRootPanel
+          nBlocksLat = nRootPanel
+          IsFullSphere = .true.
+          LonStart = 0.0
+          LonEnd = 0.0
+        endif
+
       case ("#RESTART")
         call read_in_logical(DoRestart, iError)
         if (iError /= 0) then
@@ -1563,6 +1627,39 @@ subroutine set_inputs
           write(*, *) '1DALL_GITM_yyyy-mm-ddThh-mm-ss.bin'
           write(*, *) '#CCMCFILENAME'
           write(*, *) 'UseCCMCFileName    (logical)'
+        endif
+
+      case ('#OUTPUTBACKEND')
+        call read_in_string(requestedBackendName, iError)
+        if (iError /= 0) then
+          write(*, *) 'Incorrect format for #OUTPUTBACKEND'
+          write(*, *) '#OUTPUTBACKEND'
+          write(*, *) 'NameBackend   (string: legacy [default], mpiio or netcdf)'
+        endif
+
+      case ('#NETCDFAPPEND')
+        call read_in_string(NetCdfAppendOption, iError)
+        ! Verify: can be 'daily', 'single', or 'none' (default)
+        if ((trim(NetCdfAppendOption) == 'single') &
+            .or. (trim(NetCdfAppendOption) == 'daily')) then
+          UseNetcdfMultiTime = .true.
+        elseif (trim(NetCdfAppendOption) == 'none') then
+          ! This is default, but set it anyways...
+          UseNetcdfMultiTime = .false.
+        else
+          iError = iError + 1
+        endif
+
+        if (iError /= 0) then
+          write(*, *) ""
+          write(*, *) "Incorrect format for #NETCDFAPPEND"
+          write(*, *) "> Received:  ", trim(NetCdfAppendOption)
+          write(*, *) ""
+          write(*, *) "Must be one of: 'single'/'daily'/'none':"
+          write(*, *) " - 'none' makes one file per outputDt"
+          write(*, *) " - 'daily' creates a new file each day"
+          write(*, *) " - 'single' uses the same file for the whole run"
+          write(*, *) ""
         endif
 
       case ("#SAVEPLOTS", "#SAVEPLOT")
@@ -1846,7 +1943,24 @@ subroutine set_inputs
 
       case ("#EUV_DATA")
         call read_in_logical(UseEUVData, iError)
-        call read_in_string(cEUVFile, iError)
+
+        ! Optional parameters: cEUVFile (default: auto-detected as
+        ! UA/DataIn/FISM/fismflux_daily_YYYY.dat in Set_Euv) and
+        ! EUV_Ratio_Empirical. A number on the line after UseEUVData is
+        ! the ratio, with the file name auto-detected.
+        cEUVFile = ' '
+        iErrorTmp = 1
+        if (iError == 0 .and. .not. next_is_section()) then
+          if (len_trim(cInputText(iline + 1)) > 0) then
+            ! A number (only digits, sign, point, exponent) is the ratio
+            cTempLine = adjustl(cInputText(iline + 1))
+            i = index(cTempLine, ' '); if (i > 0) cTempLine(i:) = ' '
+            i = index(cTempLine, char(9)); if (i > 0) cTempLine(i:) = ' '
+            if (verify(trim(cTempLine), '0123456789.+-eEdD') == 0) &
+              read(cTempLine, *, iostat=iErrorTmp) EUV_Ratio_Empirical
+            if (iErrorTmp /= 0) call read_in_string(cEUVFile, iError)
+          endif
+        endif
 
         if (iError /= 0) then
           write(*, *) 'Incorrect format for #EUV_DATA'
@@ -1854,11 +1968,15 @@ subroutine set_inputs
           write(*, *) 'The blending ratio is optional and is off by default.'
           write(*, *) '#EUV_DATA'
           write(*, *) 'UseEUVData            (logical)'
-          write(*, *) 'cEUVFile              (string)'
+          write(*, *) 'cEUVFile              (string, optional: auto-detected)'
           write(*, *) 'EUV_Ratio_Empirical   (real, optional, 0-1)'
         else
-          if (UseEUVData) call Set_Euv(iError, CurrentTime, EndTime)
+          ! Framework runs do not know EndTime yet: the EUV file is read
+          ! at the first call of euv_ionization_heat.
+          if (UseEUVData .and. .not. IsFramework) &
+            call Set_Euv(iError, CurrentTime, EndTime)
           if (iError /= 0) then
+            write(*, *) "With EUV File: ", trim(cEUVFile)
             call stop_gitm("Stopping after set_euv in set_inputs. "// &
                            "Error in EUV data. Check times!")
           endif
@@ -1867,7 +1985,14 @@ subroutine set_inputs
         ! Optional blending of the empirical EUV models with the FISM data.
         ! FISM is less energetic than EUVAC/Tobiska, so a run can mix them.
         ! Blending is OFF by default
-        call read_in_real(EUV_Ratio_Empirical, iError)
+        if (iErrorTmp == 0) then
+          ! The ratio was given in place of the file name
+          iline = iline + 1
+        elseif (next_is_section()) then
+          iError = 1
+        else
+          call read_in_real(EUV_Ratio_Empirical, iError)
+        endif
         if (iError /= 0) then
           ! Not given: unmixed
           if (UseEUVData) then
@@ -2141,6 +2266,12 @@ subroutine set_inputs
         if (didDeclareHP) call set_error("HPI defined twice. Using only one is supported.")
         didDeclareHP = .true.
 
+      case ("#GRIDLEVEL", "#GRIDRESOLUTION", "#AMRREGION", "#REGION", &
+            "#DOAMR", "#AMRCRITERIA", "#AMRCRITERIALEVEL", &
+            "#AMRCRITERIARESOLUTION", "#AMRCRITERIACELLSIZE", "#AMRLIMIT")
+        ! BATL grid refinement regions: parsed by BATL itself
+        call read_batl_param(cLine, iLine)
+
       case ("#END")
         IsDone = .true.
 
@@ -2199,6 +2330,41 @@ subroutine set_inputs
 
 contains
 
+  !==========================================================================
+  subroutine read_batl_param(NameCommand, iLineCommand)
+
+    ! Let BATL's reader parse a command in the share ModReadParam buffer,
+    ! which holds the same text as cInputText (offset iLineOffsetReadParam).
+    ! On return iLineCommand is the last line read, like the read_in_* helpers.
+
+    use ModReadParam, only: read_init, i_line_read
+    use UABATL_lib, only: read_region_param
+    use ModGitmAmr, only: is_amr_command, read_amr_param
+
+    character(len=*), intent(in) :: NameCommand
+    integer, intent(inout) :: iLineCommand
+
+    character(len=iCharLen_) :: NameCommandBatl
+    !------------------------------------------------------------------------
+    if (iLineOffsetReadParam < 0) then
+      call set_error(trim(NameCommand)// &
+                     " needs the input text in ModReadParam (not available here)")
+      iError = 1
+      return
+    endif
+    call read_init(iLineIn=iLineOffsetReadParam + iLineCommand, &
+                   nLineIn=nLineReadParam)
+    NameCommandBatl = NameCommand
+    if (is_amr_command(NameCommand)) then
+      call read_amr_param(NameCommand)
+    else
+      call read_region_param(NameCommandBatl)
+    endif
+    iLineCommand = i_line_read() - iLineOffsetReadParam
+
+  end subroutine read_batl_param
+
+
   logical function next_is_section()
     ! For parsing optional arguments, determine if a new input block was started
     next_is_section = .true.
@@ -2206,8 +2372,12 @@ contains
     next_is_section = (cInputText(iline + 1) (1:1) == "#")
   end function next_is_section
 
+  ! The read_in_* routines skip the read when iError /= 0 (an earlier read
+  ! of the command failed, e.g. optional trailing parameters), so variable
+  ! keeps its value: it is intent(inout) (develop had intent(out), which
+  ! leaves it undefined).
   subroutine read_in_int(variable, iError)
-    integer, intent(out) :: variable
+    integer, intent(inout) :: variable
     integer :: iError
     if (iError == 0) then
       iline = iline + 1
@@ -2216,7 +2386,7 @@ contains
   end subroutine read_in_int
 
   subroutine read_in_time(variable, iError)
-    real(Real8_), intent(out) :: variable
+    real(Real8_), intent(inout) :: variable
     integer :: iError
     integer :: iTimeReadIn(7)
     if (iError == 0) then
@@ -2228,7 +2398,7 @@ contains
   end subroutine read_in_time
 
   subroutine read_in_logical(variable, iError)
-    logical, intent(out) :: variable
+    logical, intent(inout) :: variable
     integer :: iError
     if (iError == 0) then
       iline = iline + 1
@@ -2237,7 +2407,7 @@ contains
   end subroutine read_in_logical
 
   subroutine read_in_string(variable, iError)
-    character(len=iCharLen_), intent(out) :: variable
+    character(len=iCharLen_), intent(inout) :: variable
     integer :: iError
     if (iError == 0) then
       iline = iline + 1
@@ -2249,7 +2419,7 @@ contains
   end subroutine read_in_string
 
   subroutine read_in_real(variable, iError)
-    real, intent(out) :: variable
+    real, intent(inout) :: variable
     integer :: iError
     if (iError == 0) then
       iline = iline + 1

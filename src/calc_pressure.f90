@@ -10,7 +10,7 @@ subroutine calc_pressure
 
   implicit none
 
-  integer :: iSpecies, iBlock, iAlt
+  integer :: iSpecies, iBlock
 
   call report("calc_pressure", 2)
 
@@ -53,35 +53,35 @@ subroutine calc_pressure
   ! used when in an altitude coordinate system.  Cp is for a
   ! pressure based system.
 
+  ! Stage A: the former alt-outer slab loop is written as whole-block
+  ! array syntax (alt contiguous); the per-cell arithmetic and the order
+  ! of the species sum are unchanged.
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
 
-    do iAlt = -1, nAlts + 2
+    cp(:, :, :, iBlock) = 0.0
+    Gamma(:, :, :, iBlock) = 0.0
 
-      cp(:, :, iAlt, iBlock) = 0.0
-      Gamma(:, :, iAlt, iBlock) = 0.0
+    do iSpecies = 1, nSpecies
 
-      do iSpecies = 1, nSpecies
+      cp(:, :, :, iBlock) = cp(:, :, :, iBlock) + &
+                            (Vibration(iSpecies) - 2)* &
+                            NDensityS(:, 1:nLons, 1:nLats, iSpecies, iBlock)* &
+                            (Boltzmanns_Constant/Mass(iSpecies))
 
-        cp(:, :, iAlt, iBlock) = cp(:, :, iAlt, iBlock) + &
-                                 (Vibration(iSpecies) - 2)* &
-                                 NDensityS(1:nLons, 1:nLats, iAlt, iSpecies, iBlock)* &
-                                 (Boltzmanns_Constant/Mass(iSpecies))
-
-        Gamma(1:nLons, 1:nLats, iAlt, iBlock) = &
-          gamma(1:nLons, 1:nLats, iAlt, iBlock) + &
-          NDensityS(1:nLons, 1:nLats, iAlt, iSpecies, iBlock)/ &
-          (Vibration(iSpecies) - 2)
-
-      enddo
-
-      cp(:, :, iAlt, iBlock) = cp(:, :, iAlt, iBlock)/ &
-                               (2.0*NDensity(1:nLons, 1:nLats, iAlt, iBlock))
-
-      gamma(1:nLons, 1:nLats, iAlt, iBlock) = &
-        gamma(1:nLons, 1:nLats, iAlt, iBlock)*2.0/ &
-        NDensity(1:nLons, 1:nLats, iAlt, iBlock) + 1
+      Gamma(:, 1:nLons, 1:nLats, iBlock) = &
+        gamma(:, 1:nLons, 1:nLats, iBlock) + &
+        NDensityS(:, 1:nLons, 1:nLats, iSpecies, iBlock)/ &
+        (Vibration(iSpecies) - 2)
 
     enddo
+
+    cp(:, :, :, iBlock) = cp(:, :, :, iBlock)/ &
+                          (2.0*NDensity(:, 1:nLons, 1:nLats, iBlock))
+
+    gamma(:, 1:nLons, 1:nLats, iBlock) = &
+      gamma(:, 1:nLons, 1:nLats, iBlock)*2.0/ &
+      NDensity(:, 1:nLons, 1:nLats, iBlock) + 1
 
   enddo
 

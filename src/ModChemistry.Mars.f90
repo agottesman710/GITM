@@ -50,10 +50,10 @@ contains
 
     integer, intent(in) :: iLon, iLat, iAlt, iBlock
 
-    te = eTemperature(iLon, iLat, iAlt, iBlock)
-    ti = iTemperature(iLon, iLat, iAlt, iBlock)
-    tn = Temperature(iLon, iLat, iAlt, iBlock)* &
-         TempUnit(iLon, iLat, iAlt)
+    te = eTemperature(iAlt, iLon, iLat, iBlock)
+    ti = iTemperature(iAlt, iLon, iLat, iBlock)
+    tn = Temperature(iAlt, iLon, iLat, iBlock)* &
+         TempUnit(iAlt, iLon, iLat, iBlock)
 
 !\ --------------------------------------------------------------------------
 !  TN, TE, TI dependent reaction rates precalculated (like vtgcm)
@@ -190,9 +190,9 @@ contains
     ! N2 + pe ==> N(4S) + N(2D)   Assume 50% Branching Ratio (later)
     ! Triple photodissrate due to fine structure approximation (VTGCM)
     ! ----------------------------------------------------------
-    !rr=EuvDissRateS(iLon,iLat,iAlt,iN2_,iBlock) + PEDissRateS(iLon,iLat,iAlt,iN2_,iBlock)
-    !rr=EuvDissRateS(iLon,iLat,iAlt,iN2_,iBlock)
-    rr = EuvDissRateS(iLon, iLat, iAlt, iN2_, iBlock)*3.0
+    !rr=EuvDissRateS(iAlt, iLon, iLat,iN2_,iBlock) + PEDissRateS(iAlt,iLon,iLat,iN2_,iBlock)
+    !rr=EuvDissRateS(iAlt, iLon, iLat,iN2_,iBlock)
+    rr = EuvDissRateS(iAlt, iLon, iLat, iN2_, iBlock)*3.0
 
     Reaction = rr*Neutrals(iN2_)
 
@@ -204,7 +204,7 @@ contains
     ! N2 + hv ==> N2+
     ! ----------------------------------------------------------
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iN2P_, iBlock)*Neutrals(iN2_)
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iN2P_, iBlock)*Neutrals(iN2_)
 
     NeutralLosses(iN2_) = NeutralLosses(iN2_) + Reaction
     IonSources(iN2P_) = IonSources(iN2P_) + Reaction
@@ -216,25 +216,25 @@ contains
     ! CO2 + hv ==> CO2+
     ! ----------------------------------------------------------
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iCO2P_, iBlock)*Neutrals(iCO2_)
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iCO2P_, iBlock)*Neutrals(iCO2_)
 !if (ialt .eq. 42) then
-!   write(*,*) reaction,EuvIonRateS(iLon,iLat,iAlt,iCO2P_,iBlock),Neutrals(iCO2_)
+!   write(*,*) reaction,EuvIonRateS(iAlt, iLon, iLat,iCO2P_,iBlock),Neutrals(iCO2_)
 !endif
     NeutralLosses(iCO2_) = NeutralLosses(iCO2_) + Reaction
 !              NeutralLosses(iCO2_) = 0.0
     IonSources(iCO2P_) = IonSources(iCO2P_) + Reaction
 
-!              write(*,*) "in calc chem: ",reaction,euvionrates(1,1,ialt,ico2P_,iblock), neutrals(ico2_)
+!              write(*,*) "in calc chem: ",reaction,euvionrates(ialt,1,1,ico2P_,iblock), neutrals(ico2_)
     reactionrate(1) = reaction
     !if (ialt .eq. 50) write(*,*) " CO2 + hv ==> CO2+  ",niters,&
-!                   ialt,reaction,euvionrates(1,1,ialt,ico2p_,iblock),neutrals(ico2_)
-!write(*,*) reaction,EuvIonRateS(iLon,iLat,iAlt,iCO2P_,iBlock),Neutrals(iCO2_)
+!                   ialt,reaction,euvionrates(ialt,1,1,ico2p_,iblock),neutrals(ico2_)
+!write(*,*) reaction,EuvIonRateS(iAlt, iLon, iLat,iCO2P_,iBlock),Neutrals(iCO2_)
 !stop
     ! ----------------------------------------------------------
     ! CO2 + hv ==> CO + O
     ! ----------------------------------------------------------
 
-    Reaction = EuvDissRateS(iLon, iLat, iAlt, iCO2_, iBlock)*Neutrals(iCO2_)
+    Reaction = EuvDissRateS(iAlt, iLon, iLat, iCO2_, iBlock)*Neutrals(iCO2_)
 
     NeutralLosses(iCO2_) = NeutralLosses(iCO2_) + Reaction
 !              NeutralLosses(iCO2_) = 0.0
@@ -247,7 +247,7 @@ contains
 !             ! O2 + hv ==> O2+   Minor source of O2+  (Mnor)
 !             ! ----------------------------------------------------------
 !
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iO2P_, iBlock)*Neutrals(iO2_)
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iO2P_, iBlock)*Neutrals(iO2_)
 
     NeutralLosses(iO2_) = NeutralLosses(iO2_) + Reaction
     IonSources(iO2P_) = IonSources(iO2P_) + Reaction
@@ -258,7 +258,7 @@ contains
     ! O2 + hv ==> O + O
     ! ----------------------------------------------------------
 
-    Reaction = EuvDissRateS(iLon, iLat, iAlt, iO2_, iBlock)*Neutrals(iO2_)
+    Reaction = EuvDissRateS(iAlt, iLon, iLat, iO2_, iBlock)*Neutrals(iO2_)
 
     NeutralLosses(iO2_) = NeutralLosses(iO2_) + Reaction
     NeutralSources(iO_) = NeutralSources(iO_) + 2.*Reaction
@@ -274,8 +274,8 @@ contains
     !       photoion(1:NWH,iNOP_) slot filled in fill_photo
     ! ----------------------------------------------------------
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iOP_, iBlock)*Neutrals(iO_) + &
-               EuvIonRateS(iLon, iLat, iAlt, iNOP_, iBlock)*Neutrals(iCO2_)
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iOP_, iBlock)*Neutrals(iO_) + &
+               EuvIonRateS(iAlt, iLon, iLat, iNOP_, iBlock)*Neutrals(iCO2_)
 
     NeutralLosses(iO_) = NeutralLosses(iO_) + Reaction
     IonSources(iOP_) = IonSources(iOP_) + Reaction

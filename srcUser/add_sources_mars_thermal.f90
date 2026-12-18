@@ -38,54 +38,54 @@ subroutine add_sources
      !! To turn off JouleHeating, turn UseJouleHeating=.false. in UAM.in
      !! To turn off Conduction, turn UseConduction=.false. in UAM.in
 
-    Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-      Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock) + Dt*( &
-      LowAtmosRadRate(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-      /TempUnit(1:nLons, 1:nLats, 1:nAlts) &
-      + EuvHeating(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-      - RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-      + JouleHeating) &
-      + ChemicalHeatingRate
+    Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+      Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock) + Dt*( &
+      LowAtmosRadRate(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+      /TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+      + EuvHeating(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+      - RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+      + JouleHeating(:, :, :, iBlock)) &
+      + ChemicalHeatingRate(:, :, :, iBlock)
 
-!     write(*,*) Temperature(1,1,1:nAlts,1)
+!     write(*,*) Temperature(1:nAlts,1,1,1)
 
-    userdata1D(1, 1, :, 1) = Temperature(1, 1, 1:nAlts, 1)
-    userdata1D(1, 1, :, 6) = Dt*( &
-                             LowAtmosRadRate(1, 1, 1:nAlts, iBlock)/ &
-                             TempUnit(1, 1, 1:nAlts))
-    userdata1D(1, 1, :, 7) = Dt*EuvHeating(1, 1, 1:nAlts, iBlock)
-    userdata1D(1, 1, :, 8) = -Dt*RadCooling(1, 1, 1:nAlts, iBlock)
-    userdata1D(1, 1, :, 9) = Conduction(1, 1, 1:nAlts)
+    userdata1D(:, 1, 1, 1) = Temperature(1:nAlts, 1, 1, 1)
+    userdata1D(:, 1, 1, 6) = Dt*( &
+                             LowAtmosRadRate(1:nAlts, 1, 1, iBlock)/ &
+                             TempUnit(1:nAlts, 1, 1, iBlock))
+    userdata1D(:, 1, 1, 7) = Dt*EuvHeating(1:nAlts, 1, 1, iBlock)
+    userdata1D(:, 1, 1, 8) = -Dt*RadCooling(1:nAlts, 1, 1, iBlock)
+    userdata1D(:, 1, 1, 9) = Conduction(1:nAlts, 1, 1, iBlock)
     do ialt = 1, nalts
-      userdata1D(1, 1, iAlt, :) = userdata1D(1, 1, ialt, :)*tempunit(1, 1, iAlt)
+      userdata1D(iAlt, 1, 1, :) = userdata1D(ialt, 1, 1, :)*tempunit(iAlt, 1, 1, iBlock)
     enddo
     !-------------------------------------------
     ! This is an example of a user output:
 
     UserData3D(:, :, :, 1, iBlock) = 0.0
-    UserData3D(1:nLons, 1:nLats, 1:nAlts, 1, iBlock) = JouleHeating
+    UserData3D(1:nAlts, 1:nLons, 1:nLats, 1, iBlock) = JouleHeating(:, :, :, iBlock)
 
-    do while (minval(temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)) < 0.0)
+    do while (minval(temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)) < 0.0)
       write(*, *) "Negative Temperature Found!!!  Correcting!!!"
       do iLon = 1, nLons
         do iLat = 1, nLats
           iAlt = 1
-          if (temperature(iLon, iLat, iAlt, iBlock) < 0.0) &
-            temperature(iLon, iLat, iAlt, iBlock) = &
-            temperature(iLon, iLat, iAlt - 1, iBlock)
+          if (temperature(iAlt, iLon, iLat, iBlock) < 0.0) &
+            temperature(iAlt, iLon, iLat, iBlock) = &
+            temperature(iAlt - 1, iLon, iLat, iBlock)
           do iAlt = 2, nAlts
-            if (temperature(iLon, iLat, iAlt, iBlock) < 0.0) then
-              temperature(iLon, iLat, iAlt, iBlock) = &
-                (temperature(iLon, iLat, iAlt - 1, iBlock) + &
-                 temperature(iLon, iLat, iAlt + 1, iBlock))/2.0
+            if (temperature(iAlt, iLon, iLat, iBlock) < 0.0) then
+              temperature(iAlt, iLon, iLat, iBlock) = &
+                (temperature(iAlt - 1, iLon, iLat, iBlock) + &
+                 temperature(iAlt + 1, iLon, iLat, iBlock))/2.0
 
               write(*, *) "Sources : ", &
-                temperature(iLon, iLat, iAlt, iBlock), &
-                EuvHeating(iLon, iLat, iAlt, iBlock)*dt, &
-                RadCooling(iLon, iLat, iAlt, iBlock)*dt, &
-                JouleHeating(iLon, iLat, iAlt)*dt, &
-                Conduction(iLon, iLat, iAlt), &
-                ChemicalHeatingRate(iLon, iLat, iAlt)
+                temperature(iAlt, iLon, iLat, iBlock), &
+                EuvHeating(iAlt, iLon, iLat, iBlock)*dt, &
+                RadCooling(iAlt, iLon, iLat, iBlock)*dt, &
+                JouleHeating(iAlt, iLon, iLat, iBlock)*dt, &
+                Conduction(iAlt, iLon, iLat, iBlock), &
+                ChemicalHeatingRate(iAlt, iLon, iLat, iBlock)
               call stop_gitm('Negative Temperature Found')
 
             endif
@@ -98,37 +98,37 @@ subroutine add_sources
 !        do iAlt = 1,nAlts
       iAlt = 10
       write(*, *) "===> Temp Sources : ", iAlt, dt, &
-        EuvHeating(1, 1, iAlt, iBlock)*dt, &
-        !                NOCooling(1,1,iAlt)*dt, &
-        !                OCooling(1,1,iAlt)*dt, &
-        JouleHeating(1, 1, iAlt)*dt, &
-        ChemicalHeatingRate(1, 1, iAlt), &
-        Conduction(1, 1, iAlt), temperature(1, 1, iAlt, iBlock)
+        EuvHeating(iAlt, 1, 1, iBlock)*dt, &
+        !                NOCooling(iAlt,1,1,iBlock)*dt, &
+        !                OCooling(iAlt,1,1,iBlock)*dt, &
+        JouleHeating(iAlt, 1, 1, iBlock)*dt, &
+        ChemicalHeatingRate(iAlt, 1, 1, iBlock), &
+        Conduction(iAlt, 1, 1, iBlock), temperature(iAlt, 1, 1, iBlock)
 !        enddo
     endif
 
     iAlt = nAlts - 2
     if (iDebugLevel > 2) &
       write(*, *) "===> Sum Temp Sources : ", &
-      sum(EuvHeating(1:nLons, 1:nLats, iAlt, iBlock))*dt, &
-      sum(NOCooling(:, :, iAlt))*dt, &
-      sum(OCooling(:, :, iAlt))*dt, &
-      sum(JouleHeating(:, :, iAlt))*dt, &
-      sum(Conduction(:, :, iAlt))
+      sum(EuvHeating(iAlt, 1:nLons, 1:nLats, iBlock))*dt, &
+      sum(NOCooling(iAlt, :, :, iBlock))*dt, &
+      sum(OCooling(iAlt, :, :, iBlock))*dt, &
+      sum(JouleHeating(iAlt, :, :, iBlock))*dt, &
+      sum(Conduction(iAlt, :, :, iBlock))
 
      !! To turn off IonDrag, turn UseIonDrag=.false. in UAM.in
 
-    Velocity(1:nLons, 1:nLats, 1:nAlts, :, iBlock) = &
-      Velocity(1:nLons, 1:nLats, 1:nAlts, :, iBlock) + Dt*( &
-      IonDrag) + Viscosity
+    Velocity(1:nAlts, 1:nLons, 1:nLats, :, iBlock) = &
+      Velocity(1:nAlts, 1:nLons, 1:nLats, :, iBlock) + Dt*( &
+      IonDrag(:, :, :, :, iBlock)) + Viscosity(:, :, :, :, iBlock)
 
      !! To turn off IonDrag, turn UseIonDrag=.false. in UAM.in
      !! To turn off NeutralFriction, turn UseNeutralFriction=.false. in UAM.in
 
     do iSpecies = 1, nSpecies
-      VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) = &
-        VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) + &
-        Dt*(VerticalIonDrag(:, :, :, iSpecies)) + &
+      VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+        VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+        Dt*(VerticalIonDrag(:, :, :, iSpecies, iBlock)) + &
         NeutralFriction(:, :, :, iSpecies)
 
     enddo
@@ -140,31 +140,31 @@ subroutine add_sources
      !! To turn off Diffusion, turn UseDiffusion=.false. in UAM.in
 
 !     do iSpecies = 1, nSpecies
-!        NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) =  &
-!             NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)+ &
-!             Diffusion(1:nLons, 1:nLats, 1:nAlts, iSpecies)*Dt
+!        NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) =  &
+!             NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)+ &
+!             Diffusion(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)*Dt
 !     enddo
 
-    do iLon = 1, nLons
-      do iLat = 1, nLats
+    do iLat = 1, nLats
+      do iLon = 1, nLons
         do iAlt = 1, nAlts
-          Rho(iLon, iLat, iAlt, iBlock) = &
+          Rho(iAlt, iLon, iLat, iBlock) = &
             sum(Mass(1:nSpecies)* &
-                NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
-          NDensity(iLon, iLat, iAlt, iBlock) = &
-            sum(NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
+                NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
+          NDensity(iAlt, iLon, iLat, iBlock) = &
+            sum(NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
         enddo
       enddo
     enddo
 
-    Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) = 0.0
+    Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) = 0.0
     do iSpecies = 1, nSpecies
-      Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) = &
-        Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) + &
-        VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)* &
+      Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) = &
+        Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) + &
+        VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)* &
         Mass(iSpecies)* &
-        NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)/ &
-        Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+        NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)/ &
+        Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
     enddo
 
   enddo

@@ -106,6 +106,9 @@ contains
 
     case ('READ')
 
+      ! ModReadParam is positioned on the UA section by CON
+      iLineOffsetReadParam = i_line_read()
+      nLineReadParam = n_line_read()
       call read_text(cInputText)
       cInputText(n_line_read() + 1) = "#END"
       nInputLines = n_line_read() + 1
@@ -318,6 +321,7 @@ contains
     use ModTime
     use ModInputs, only: iDebugLevel, Is1D
     use ModTimeConvert, ONLY: time_real_to_int, n_day_of_year
+    use ModGitmAmr, only: do_amr_now, gitm_amr
 
     save
 
@@ -353,6 +357,9 @@ contains
     iStep = iStep + 1
 
     call write_output
+
+    ! Adapt the grid (#DOAMR)
+    if (do_amr_now()) call gitm_amr
 
     SWMFTime = CurrentTime - StartTime
 

@@ -53,30 +53,30 @@ subroutine init_msis
   ! Initialize data
 
   do iBlock = 1, nBlocks
-    do iAlt = -1, nAlts + 2
+    do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+        do iAlt = -1, nAlts + 2
 
-          NDensityS(iLon, iLat, iAlt, iH2_, iBlock) = 0.0
+          NDensityS(iAlt, iLon, iLat, iH2_, iBlock) = 0.0
 
-          MeanMajorMass(iLon, iLat, iAlt) = Mass(iH2_)
+          MeanMajorMass(iAlt, iLon, iLat, iBlock) = Mass(iH2_)
 
-          TempUnit(iLon, iLat, iAlt) = &
-            MeanMajorMass(iLon, iLat, iAlt)/Boltzmanns_Constant
+          TempUnit(iAlt, iLon, iLat, iBlock) = &
+            MeanMajorMass(iAlt, iLon, iLat, iBlock)/Boltzmanns_Constant
 
-          Temperature(iLon, iLat, iAlt, iBlock) = 100.0
+          Temperature(iAlt, iLon, iLat, iBlock) = 100.0
 
-          Rho(iLon, iLat, iAlt, iBlock) = &
-            MeanMajorMass(iLon, iLat, iAlt)* &
-            NDensityS(iLon, iLat, iAlt, iH2_, iBlock)
+          Rho(iAlt, iLon, iLat, iBlock) = &
+            MeanMajorMass(iAlt, iLon, iLat, iBlock)* &
+            NDensityS(iAlt, iLon, iLat, iH2_, iBlock)
 
-          LogNS(iLon, iLat, iAlt, :, iBlock) = &
-            log(NDensityS(iLon, iLat, iAlt, :, iBlock))
+          LogNS(iAlt, iLon, iLat, :, iBlock) = &
+            log(NDensityS(iAlt, iLon, iLat, :, iBlock))
 
-          NDensity(iLon, iLat, iAlt, iBlock) = &
-            sum(NDensityS(iLon, iLat, iAlt, 1:nSpecies, iBlock))
+          NDensity(iAlt, iLon, iLat, iBlock) = &
+            sum(NDensityS(iAlt, iLon, iLat, 1:nSpecies, iBlock))
 
-          Velocity(iLon, iLat, iAlt, :, iBlock) = 0.0
+          Velocity(iAlt, iLon, iLat, :, iBlock) = 0.0
 
         enddo
       enddo

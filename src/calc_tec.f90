@@ -46,7 +46,7 @@ subroutine calc_single_vtec(iLon, iLat, iBlock, single_vtec)
   integer, intent(in) :: iLon, iLat, iBlock
   real, intent(out) :: single_vtec
 
-  integer :: m, i
+  integer :: m, iAlt
   real :: height, density
 
   ! Perform a simple numerical integration, using the trapazoidal rule.  VTEC
@@ -55,11 +55,11 @@ subroutine calc_single_vtec(iLon, iLat, iBlock, single_vtec)
   m = nAlts - 1
   single_vtec = 0.0
 
-  do i = 1, m
+  do iAlt = 1, m
     ! Calculate height incriment and average density
-    height = Altitude_GB(iLon, iLat, i + 1, iBlock) - Altitude_GB(iLon, iLat, i, iBlock)
-    density = 0.5*(IDensityS(iLon, iLat, i, ie_, iBlock) &
-                   + IDensityS(iLon, iLat, i + 1, ie_, iBlock))
+    height = Altitude_GB(iAlt + 1, iLon, iLat, iBlock) - Altitude_GB(iAlt, iLon, iLat, iBlock)
+    density = 0.5*(IDensityS(iAlt, iLon, iLat, ie_, iBlock) &
+                   + IDensityS(iAlt + 1, iLon, iLat, ie_, iBlock))
 
     ! Sum successive incrimentations of height * density
     single_vtec = single_vtec + height*density
@@ -90,8 +90,8 @@ subroutine calc_vtec(iBlock)
   ! and multiplying it by the altitude range.  VTEC is in TECU while
   ! electron density is in m^-3
 
-  do iLon = -1, nLons + 2
-    do iLat = -1, nLats + 2
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
       call calc_single_vtec(iLon, iLat, iBlock, VTEC(iLon, iLat, iBlock))
     enddo
   enddo
@@ -108,10 +108,10 @@ subroutine calc_single_vtec_interp(LonFind, LatFind, single_vtec)
   real, intent(in) :: LonFind, LatFind
   real, intent(out) :: single_vtec
 
-  integer :: i, m, iiLon, iiLat, iiBlock
+  integer :: iAlt, m, iiLon, iiLat, iiBlock
   real :: rLon, rLat, height
   real, dimension(0:nAlts + 1) :: column !what to integrate over
-  real :: Tmp(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1)
+  real :: Tmp(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1)
 
   ! Initialize VTEC to an unpysical value as an error flag
 
@@ -128,7 +128,7 @@ subroutine calc_single_vtec_interp(LonFind, LatFind, single_vtec)
 
   ! Interpolate electron density
 
-  Tmp = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, ie_, iiBlock)
+  Tmp = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, ie_, iiBlock)
   call inter2(Tmp, iiLon, iiLat, rlon, rlat, column)
 
   ! Integrate using the trapezoidal rule
@@ -136,10 +136,10 @@ subroutine calc_single_vtec_interp(LonFind, LatFind, single_vtec)
   single_vtec = 0.0
   m = nAlts - 1
 
-  do i = 1, m
-    height = Altitude_GB(iiLon, iiLat, i + 1, iiBlock) &
-             - Altitude_GB(iiLon, iiLat, i, iiBlock)
-    single_vtec = single_vtec + height*(column(i) + column(i + 1))/2.0
+  do iAlt = 1, m
+    height = Altitude_GB(iAlt + 1, iiLon, iiLat, iiBlock) &
+             - Altitude_GB(iAlt, iiLon, iiLat, iiBlock)
+    single_vtec = single_vtec + height*(column(iAlt) + column(iAlt + 1))/2.0
   enddo
 
   !  VTEC is in TECU while electron density is in m^-3
@@ -152,15 +152,15 @@ contains
 
     implicit none
 
-    real, intent(in) :: variable(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1), rLon, rLat
+    real, intent(in) :: variable(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1), rLon, rLat
     integer, intent(in) :: iiLon, iiLat
     real, intent(out) :: out(0:nAlts + 1)
 
     out = &
-      (rLon)*(rLat)*Variable(iiLon, iiLat, :) + &
-      (1 - rLon)*(rLat)*Variable(iiLon + 1, iiLat, :) + &
-      (rLon)*(1 - rLat)*Variable(iiLon, iiLat + 1, :) + &
-      (1 - rLon)*(1 - rLat)*Variable(iiLon + 1, iiLat + 1, :)
+      (rLon)*(rLat)*Variable(:, iiLon, iiLat) + &
+      (1 - rLon)*(rLat)*Variable(:, iiLon + 1, iiLat) + &
+      (rLon)*(1 - rLat)*Variable(:, iiLon, iiLat + 1) + &
+      (1 - rLon)*(1 - rLat)*Variable(:, iiLon + 1, iiLat + 1)
 
   end subroutine inter2
 

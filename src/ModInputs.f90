@@ -40,6 +40,10 @@ module ModInputs
   integer, parameter        :: nInputMaxLines = 10000
   integer                   :: nInputLines
   character(len=iCharLen_) :: cInputText(nInputMaxLines) = ''
+  ! cInputText(i) is line iLineOffsetReadParam+i of the share ModReadParam
+  ! buffer, so BATL's own readers (read_region_param, read_amr_criteria)
+  ! can parse their commands in place. Negative: the buffer is not loaded.
+  integer :: iLineOffsetReadParam = -1, nLineReadParam = 0
 
   character(len=iCharLen_) :: cInputFile = "UAM.in"
   character(len=iCharLen_) :: cAMIEFileSouth = "none"
@@ -116,6 +120,8 @@ module ModInputs
 
   logical :: UseVariableInputs = .false.
   logical :: IsFramework = .false.
+  ! The full precipitation spectrum from the SWMF (#AURORAMODEL ...spec...)
+  logical :: UseSpectrumAurora = .false.
 
   logical :: DoRestart = .false.
 
@@ -133,6 +139,9 @@ module ModInputs
   integer :: nOutputTypes = 0
   integer, parameter :: nMaxOutputTypes = 50
   character(len=iCharLen_), dimension(nMaxOutputTypes) :: OutputType
+  ! #NETCDFAPPEND: 'none' (a file per output time), 'daily' or 'single'
+  logical :: UseNetcdfMultiTime = .false.
+  character(iCharLen_) :: NetCdfAppendOption = 'none'
 
   real :: DtPlot(nMaxOutputTypes)
   real :: DtPlotSave(nMaxOutputTypes)

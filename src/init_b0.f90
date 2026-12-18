@@ -25,84 +25,17 @@ subroutine init_b0
   call report("init_b0", 0)
   call start_timing("init_b0")
 
-  AltMinIono = (2*RadialDistance_GB(1, 1, -1, 1) - &
-                RadialDistance_GB(1, 1, 1, 1) - RBody)/1000.0
+  ! RadialDistance_GB = rBody + Altitude_GB, from the shared column (also
+  ! set on processors without blocks)
+  AltMinIono = (2*(rBody + AltitudeColumn_G(-1)) - &
+                (rBody + AltitudeColumn_G(1)) - RBody)/1000.0
 
   date = iStartTime(1) + float(iJulianDay)/float(jday(iStartTime(1), 12, 31))
   call loadapxsh(apexfile, date)
 
   do iBlock = 1, nBlocks
-    if (nBlocks > 1 .and. iDebugLevel > 1) write(*, *) "==> Block : ", iBlock
-    do iAlt = -1, nAlts + 2
-      if (iDebugLevel > 4) write(*, *) "=====> init_b0, alt : ", iAlt, Altitude_GB(1, 1, iAlt, iBlock)/1000.0
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-
-          GeoLat = Latitude(iLat, iBlock)*180.0/pi
-          GeoLon = Longitude(iLon, iBlock)*180.0/pi
-
-          GeoAlt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
-
-          if (GeoLat > 90.0) then
-            GeoLat = 180.0 - GeoLat
-            GeoLon = mod(GeoLon + 180.0, 360.0)
-          endif
-
-          if (GeoLat < -90.0) then
-            GeoLat = -180.0 - GeoLat
-            GeoLon = mod(GeoLon + 180.0, 360.0)
-          endif
-
-          alat = 0.0
-          alon = 0.0
-          xmag = 0.0
-          ymag = 0.0
-          zmag = 0.0
-
-          call get_magfield_all(GeoLat, GeoLon, GeoAlt, alat, alon, &
-                                xmag, ymag, zmag, d1, d2, d3, e1, e2, e3, cD)
-          mLatitude(iLon, iLat, iAlt, iBlock) = alat
-          mLongitude(iLon, iLat, iAlt, iBlock) = alon
-          B0(iLon, iLat, iAlt, iEast_, iBlock) = ymag
-          B0(iLon, iLat, iAlt, iNorth_, iBlock) = xmag
-          B0(iLon, iLat, iAlt, iUp_, iBlock) = zmag
-          B0(iLon, iLat, iAlt, iMag_, iBlock) = &
-            sqrt(xmag*xmag + ymag*ymag + zmag*zmag)
-
-          if (UseDynamo) then
-            b0_d1(iLon, iLat, iAlt, :, iBlock) = d1
-            b0_d2(iLon, iLat, iAlt, :, iBlock) = d2
-            b0_d3(iLon, iLat, iAlt, :, iBlock) = d3
-            b0_e1(iLon, iLat, iAlt, :, iBlock) = e1
-            b0_e2(iLon, iLat, iAlt, :, iBlock) = e2
-            b0_e3(iLon, iLat, iAlt, :, iBlock) = e3
-            b0_cD(iLon, iLat, iAlt, iBlock) = cD
-            b0_Be3(iLon, iLat, iAlt, iBlock) = &
-              B0(iLon, iLat, iAlt, iMag_, iBlock)/cD
-          endif
-
-          if (B0(iLon, iLat, iAlt, iMag_, iBlock) == 0.0) then
-            B0(iLon, iLat, iAlt, iMag_, iBlock) = 1.0e-10
-            DipAngle(iLon, iLat, iAlt, iBlock) = 0.0
-            DecAngle(iLon, iLat, iAlt, iBlock) = 0.0
-          else
-
-            ! Calculate the magnetic dip angle, the magnetic
-            ! declination angle, and sines and cosines
-            ! For now, only have positive sin of the dip angle
-            ! (and the magnetic dip angle)
-
-            DipAngle(iLon, iLat, iAlt, iBlock) = &
-              atan(abs(zmag)/sqrt(xmag**2 + ymag**2))
-            sinDipAngle(iLon, iLat, iAlt, iBlock) = &
-              sin(DipAngle(iLon, iLat, iAlt, iBlock))
-            DecAngle(iLon, iLat, iAlt, iBlock) = atan2(ymag, xmag)*180.0/pi
-
-          endif
-
-        enddo
-      enddo
-    enddo
+    if (Unused_B(iBlock)) cycle
+    call init_b0_block(iBlock)
   enddo
 
   if (UseApex .and. IsEarth) then
@@ -186,7 +119,7 @@ subroutine get_magfield_all(GeoLat, GeoLon, GeoAlt, alat, alon, xmag, ymag, zmag
 
   twodegrees = 2.0*pi/180.0
 
-!  rBelow = (2*RadialDistance_GB(1,1,-1,1) - RadialDistance_GB(1,1,1,1)) / RBody
+!  rBelow = (2*RadialDistance_GB(-1,1,1,1) - RadialDistance_GB(1,1,1,1)) / RBody
   rBelow = 1.0
 
   if (NonMagnetic) then
@@ -600,3 +533,100 @@ subroutine test_mag_point(rBelow, LShell, RBody)
 
 end subroutine test_mag_point
 
+!==============================================================================
+subroutine init_b0_block(iBlock)
+
+  ! B0, magnetic coordinates and apex basis vectors of one block. init_b0
+  ! (which loads the apex coefficients) calls it for the initial blocks,
+  ! and AMR calls it for the blocks it creates.
+
+  use ModSizeGitm
+  use ModGITM
+  use ModInputs
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
+
+  implicit none
+
+  integer, intent(in) :: iBlock
+
+  real :: GeoLat, GeoLon, GeoAlt, ALat, ALon
+  real :: xmag, ymag, zmag, cD
+  real, dimension(3) :: d1, d2, d3, e1, e2, e3
+  integer :: iLat, iLon, iAlt
+  !----------------------------------------------------------------------------
+  if (nBlocks > 1 .and. iDebugLevel > 1) write(*, *) "==> Block : ", iBlock
+  if (iDebugLevel > 4) then
+    do iAlt = -1, nAlts + 2
+      write(*, *) "=====> init_b0, alt : ", iAlt, Altitude_GB(iAlt, 1, 1, iBlock)/1000.0
+    enddo
+  endif
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
+      do iAlt = -1, nAlts + 2
+
+        GeoLat = Latitude_GB(iLon, iLat, iBlock)*180.0/pi
+        GeoLon = Longitude_GB(iLon, iLat, iBlock)*180.0/pi
+
+        GeoAlt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
+
+        if (GeoLat > 90.0) then
+          GeoLat = 180.0 - GeoLat
+          GeoLon = mod(GeoLon + 180.0, 360.0)
+        endif
+
+        if (GeoLat < -90.0) then
+          GeoLat = -180.0 - GeoLat
+          GeoLon = mod(GeoLon + 180.0, 360.0)
+        endif
+
+        alat = 0.0
+        alon = 0.0
+        xmag = 0.0
+        ymag = 0.0
+        zmag = 0.0
+
+        call get_magfield_all(GeoLat, GeoLon, GeoAlt, alat, alon, &
+                              xmag, ymag, zmag, d1, d2, d3, e1, e2, e3, cD)
+        mLatitude(iAlt, iLon, iLat, iBlock) = alat
+        mLongitude(iAlt, iLon, iLat, iBlock) = alon
+        B0(iAlt, iLon, iLat, iEast_, iBlock) = ymag
+        B0(iAlt, iLon, iLat, iNorth_, iBlock) = xmag
+        B0(iAlt, iLon, iLat, iUp_, iBlock) = zmag
+        B0(iAlt, iLon, iLat, iMag_, iBlock) = &
+          sqrt(xmag*xmag + ymag*ymag + zmag*zmag)
+
+        if (UseDynamo) then
+          b0_d1(iAlt, iLon, iLat, :, iBlock) = d1
+          b0_d2(iAlt, iLon, iLat, :, iBlock) = d2
+          b0_d3(iAlt, iLon, iLat, :, iBlock) = d3
+          b0_e1(iAlt, iLon, iLat, :, iBlock) = e1
+          b0_e2(iAlt, iLon, iLat, :, iBlock) = e2
+          b0_e3(iAlt, iLon, iLat, :, iBlock) = e3
+          b0_cD(iAlt, iLon, iLat, iBlock) = cD
+          b0_Be3(iAlt, iLon, iLat, iBlock) = &
+            B0(iAlt, iLon, iLat, iMag_, iBlock)/cD
+        endif
+
+        if (B0(iAlt, iLon, iLat, iMag_, iBlock) == 0.0) then
+          B0(iAlt, iLon, iLat, iMag_, iBlock) = 1.0e-10
+          DipAngle(iAlt, iLon, iLat, iBlock) = 0.0
+          DecAngle(iAlt, iLon, iLat, iBlock) = 0.0
+        else
+
+          ! Calculate the magnetic dip angle, the magnetic
+          ! declination angle, and sines and cosines
+          ! DipAngle is positive in the SH (B points up)
+          ! and negative in the NH (B points down)
+          DipAngle(iAlt, iLon, iLat, iBlock) = &
+            atan(zmag/sqrt(xmag**2 + ymag**2))
+          sinDipAngle(iAlt, iLon, iLat, iBlock) = &
+            sin(DipAngle(iAlt, iLon, iLat, iBlock))
+          DecAngle(iAlt, iLon, iLat, iBlock) = atan2(ymag, xmag)*180.0/pi
+
+        endif
+
+      enddo
+    enddo
+  enddo
+
+end subroutine init_b0_block

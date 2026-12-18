@@ -8,6 +8,7 @@ subroutine calc_ir_heating(iBlock)
   use ModGITM
   use ModTime, only: UTime
   use ModEUV, only: sza
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
   implicit none
 
   integer, intent(in) :: iBlock
@@ -38,19 +39,19 @@ subroutine calc_ir_heating(iBlock)
   !Inputs:   SZA & Altitude
   !Outputs:  Q_IR (iLon, iLat, iAlt, iProc)
   call start_timing("IR Heating")
-  do iAlt = 1, nAlts
+  do iLat = 1, nLats
     do iLon = 1, nLons
-      do iLat = 1, nLats
+      do iAlt = 1, nAlts
         !Everywhere we don't want heating
         !1.) Below 80 km
         !2.) Above 160 km
         !3.) SZA < 0
         !4.) SZA > 90
-        if (Altitude_GB(iLon, iLat, iAlt, iBlock) < 80.0*1000.0 .or. &
-            Altitude_GB(iLon, iLat, iAlt, iBlock) > 160.0*1000.0 .or. &
+        if (Altitude_GB(iAlt, iLon, iLat, iBlock) < 80.0*1000.0 .or. &
+            Altitude_GB(iAlt, iLon, iLat, iBlock) > 160.0*1000.0 .or. &
             sza(iLon, iLat, iBlock) < 0.0 .or. &
             sza(iLon, iLat, iBlock) .ge. 89.0*pi/180.0) then
-          QnirTOT(iLon, iLat, iAlt, iBlock) = 0.0
+          QnirTOT(iAlt, iLon, iLat, iBlock) = 0.0
         else
           do iSza = 1, 11
             if (sza(iLon, iLat, iBlock) .le. sza_table(iSza + 1) .and. &
@@ -60,8 +61,8 @@ subroutine calc_ir_heating(iBlock)
           enddo
 
           do jAlt = 1, 40
-            if (Altitude_GB(iLon, iLat, iAlt, iBlock) .le. altitude_table(jAlt + 1) .and. &
-                Altitude_GB(iLon, iLat, iAlt, iBlock) .ge. altitude_table(jAlt)) then
+            if (Altitude_GB(iAlt, iLon, iLat, iBlock) .le. altitude_table(jAlt + 1) .and. &
+                Altitude_GB(iAlt, iLon, iLat, iBlock) .ge. altitude_table(jAlt)) then
               exit
             endif
           enddo
@@ -74,7 +75,7 @@ subroutine calc_ir_heating(iBlock)
           !write(*,*) "Altitude Found in table:", altitude_table(j)
           !write(*,*) "Longitude", Longitude(iLon, iBlock) * 180.0/pi
           !write(*,*) "Latitude", Latitude(iLat, iBlock) * 180.0/pi
-          !write(*,*) "Altitude",  Altitude_GB(iLon,iLat,iAlt,iBlock)/1000.0
+          !write(*,*) "Altitude",  Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
           !endif
           r_sza = (sza(iLon, iLat, iBlock) - sza_table(iSza))/ &
                   (sza_table(iSza + 1) - sza_table(iSza))
@@ -82,12 +83,12 @@ subroutine calc_ir_heating(iBlock)
           m = (altitude_table(jAlt) - altitude_table(jAlt + 1))/ &
               (qIR_NLTE_table(jAlt, iSza) - qIR_NLTE_table(jAlt + 1, iSza))
 
-          x03 = (Altitude_GB(iLon, iLat, iAlt, iBlock) - &
+          x03 = (Altitude_GB(iAlt, iLon, iLat, iBlock) - &
                  (altitude_table(jAlt + 1) - m*qIR_NLTE_table(jAlt + 1, iSza)))/m
           m = (altitude_table(jAlt) - altitude_table(jAlt + 1))/ &
               (qIR_NLTE_table(jAlt, iSza + 1) - qIR_NLTE_table(jAlt + 1, iSza + 1))
 
-          x12 = (Altitude_GB(iLon, iLat, iAlt, iBlock) - &
+          x12 = (Altitude_GB(iAlt, iLon, iLat, iBlock) - &
                  (altitude_table(jAlt + 1) - m*qIR_NLTE_table(jAlt + 1, iSza + 1)))/m
 
           if (r_sza > 1.0) then
@@ -102,21 +103,21 @@ subroutine calc_ir_heating(iBlock)
             write(*, *) "x12", x12
           endif
 
-          QnirTOT(iLon, iLat, iAlt, iBlock) = &
+          QnirTOT(iAlt, iLon, iLat, iBlock) = &
             x03*(1 - r_sza) + x12*r_sza
 
           !Given in K/s. No need for rho or cp because that
           !converts J/s -> K/s. Need TempUnit to normalize it to
           !GITM units
-          QnirTOT(iLon, iLat, iAlt, iBlock) = QnirTOT(iLon, iLat, iAlt, iBlock) &
-                                              /TempUnit(iLon, iLat, iAlt)! &
-          ! / Rho(iLon,iLat,iAlt, iBlock) &
-          ! / cp(iLon,iLat,iAlt,iBlock)
+          QnirTOT(iAlt, iLon, iLat, iBlock) = QnirTOT(iAlt, iLon, iLat, iBlock) &
+                                              /TempUnit(iAlt, iLon, iLat, iBlock)! &
+          ! / Rho(iAlt, iLon, iLat, iBlock) &
+          ! / cp(iAlt, iLon, iLat, iBlock)
         endif
 
         !LTE IR Heating Section
-        if (Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0 < 100.0) then
-          LST = mod(UTime/3600.0 + Longitude(iLon, iBlock)*180.0/(360*pi/RP_hours), &
+        if (Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0 < 100.0) then
+          LST = mod(UTime/3600.0 + Longitude_GB(iLon, iLat, iBlock)*180.0/(360*pi/RP_hours), &
                     RP_hours)
 
           !Convert to a 0 - 24 scale instead of the 0 - VenusHoursPerDay
@@ -124,36 +125,36 @@ subroutine calc_ir_heating(iBlock)
 
           !0 - 90 in 5 deg increments
           do iLatTable = 1, 19
-            if (ABS(Latitude(iLat, iBlock)*180.0/pi) .ge. 5*(iLatTable - 1) .and. &
-                ABS(Latitude(iLat, iBlock)*180.0/pi) .le. 5*(iLatTable)) then
+            if (ABS(Latitude_GB(iLon, iLat, iBlock)*180.0/pi) .ge. 5*(iLatTable - 1) .and. &
+                ABS(Latitude_GB(iLon, iLat, iBlock)*180.0/pi) .le. 5*(iLatTable)) then
               exit
             endif
           enddo
 
           do iAltTable = 1, 16
-            if (Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0 .ge. 70 + 2*(iAltTable - 1) &
+            if (Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0 .ge. 70 + 2*(iAltTable - 1) &
                 .and. &
-                Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0 .le. 70 + 2*(iAltTable)) then
+                Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0 .le. 70 + 2*(iAltTable)) then
               exit
             endif
           enddo
 
-          QnirTOT(iLon, iLat, iAlt, iBlock) = diurnalHeating(iLatTable, iAltTable)* &
+          QnirTOT(iAlt, iLon, iLat, iBlock) = diurnalHeating(iLatTable, iAltTable)* &
                                               cos(2*pi/24*(LST - 12)) + &
                                               semidiurnalHeating(iLatTable, iAltTable)* &
                                               cos(4*pi/24*(LST - 12))
 
-          if (QnirTOT(iLon, iLat, iAlt, iBlock) < 0.0) then
-            QnirTOT(iLon, iLat, iAlt, iBlock) = 0.0
+          if (QnirTOT(iAlt, iLon, iLat, iBlock) < 0.0) then
+            QnirTOT(iAlt, iLon, iLat, iBlock) = 0.0
           endif
 
           !Given in K/s. No need for rho or cp because that
           !converts J/s -> K/s. Need TempUnit to normalize it to
           !GITM units
-          QnirTOT(iLon, iLat, iAlt, iBlock) = QnirTOT(iLon, iLat, iAlt, iBlock) &
-                                              /TempUnit(iLon, iLat, iAlt)! &
-          ! / Rho(iLon,iLat,iAlt, iBlock) &
-          ! / cp(iLon,iLat,iAlt,iBlock)
+          QnirTOT(iAlt, iLon, iLat, iBlock) = QnirTOT(iAlt, iLon, iLat, iBlock) &
+                                              /TempUnit(iAlt, iLon, iLat, iBlock)! &
+          ! / Rho(iAlt, iLon, iLat, iBlock) &
+          ! / cp(iAlt, iLon, iLat, iBlock)
         endif
       enddo
     enddo

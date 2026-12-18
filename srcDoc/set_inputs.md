@@ -101,7 +101,7 @@ back.
 
 If LatStart and LatEnd are set to < -90 and > 90, respectively, then
 GITM does a whole sphere. If not, it models between the two. If you want
-to do 1-D, set nLons=1, nLats=1 in ModSizeGitm.f90, then recompile, then
+to do 1-D, configure with nLons=1, nLats=1 (`./Config.pl -g=1,1,50,1`), then recompile, then
 set LatStart and LonStart to the point on the Globe you want to model.
 
     #GRID
@@ -112,6 +112,70 @@ set LatStart and LonStart to the point on the Globe you want to model.
     LonStart     (real)
     LonEnd       (real)
 
+
+### GRIDBLOCK
+
+Sets the maximum number of blocks each processor can hold. It sizes every
+block array, so it is read only before the grid is built (it is not part of
+the restart header, so a restart can use a different value). Without it,
+the value set by Config.pl -g (the fourth number) is used. The run needs
+nProcs*MaxBlock to be at least the number of blocks used: nBlocksLon*nBlocksLat
+before refinement, more after refinement. #GRIDBLOCKALL gives the total for
+all processors instead; each processor then gets 1 + (MaxBlockAll - 1)/nProcs.
+
+    #GRIDBLOCK
+    MaxBlock     (integer)
+
+    #GRIDBLOCKALL
+    MaxBlockAll  (integer)
+
+
+### GEOMETRYOPS
+
+Chooses the formulas of the horizontal operators: the gradients, the
+Rusanov fluxes of the horizontal solver, the electric field and the
+horizontal time step. `legacy` (the default) is GITM's latitude-longitude
+formulas, including their limits near the poles: cos(latitude) is not
+allowed below 0.17 in the gradients and the electric field, or below 0.01
+in the east-west cell size. `generic` writes the same operators using only
+the metric of each cell (the length per unit grid coordinate along the two
+grid directions and the rotation of those directions to east and north),
+with no pole limits. That is the form a cubed-sphere grid needs. On the
+latitude-longitude grid the two differ only where the limits act
+(latitudes above 80 degrees), though the difference then spreads with the
+flow. `generic` has no pole limits, so near the poles it may need a smaller
+time step.
+
+    #GEOMETRYOPS
+    legacy       TypeOps (legacy or generic)
+
+With generic, the horizontal part of the electron and ion heat
+conduction along the magnetic field is also done in the general (finite
+volume) form; legacy keeps GITM's original formula for it.
+
+
+### GRIDCUBE
+
+    #GRIDCUBE
+    1            nRootPanel (integer, >= 1)
+
+Use a cubed sphere grid instead of the longitude-latitude grid of #GRID:
+the sphere is split into 6 equiangular panels (4 around the equator and
+one over each pole), each with nRootPanel x nRootPanel root blocks, so
+there are 6*nRootPanel**2 root blocks. The blocks must be square
+(nLons = nLats, Config.pl -g). There is no pole singularity: the cells are
+of nearly equal size everywhere, and the time step is not limited by
+small cells near the poles.
+
+The cubed sphere always covers the full sphere and uses the generic
+horizontal operators (#GEOMETRYOPS generic is set). Grid refinement
+(#GRIDLEVEL, #AMR) works as on #GRID, except that the blocks on the two
+sides of a panel edge must be at the same level.
+
+Not available yet on the cubed sphere: #STRETCH, the HME tides, the
+SAMI3 coupling and 1D runs. The per-block
+outputs give the longitude and latitude of every cell; PostProcess.exe
+cannot combine them into one longitude-latitude file.
 
 ### RESTART
 

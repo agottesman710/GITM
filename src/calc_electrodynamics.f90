@@ -31,7 +31,10 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   use ModMPI
   use ModTime
   use ModMagTrace
+  use ModGitmBatl, only: LonFace_IB, LatFace_IB
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
+  use ModGitmHorizOps, only: UAM_Gradient_GC
   implicit none
 
   integer, intent(out) :: UAi_nMLTs, UAi_nLats
@@ -53,16 +56,17 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
 
   real :: magloctime_local(0:nLons + 1, 0:nLats + 1)
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: &
     e_density, Vi, Ve, MeVen, MeVei, MiVin, VeOe, ViOi, &
     JuDotB, sigmap_d2d2_d, sigmap_d1d1_d, sigmap_d1d2_d, sigmah, &
     ue1, ue2, kmp, kml     !, je1, je2, ed1, ed2
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3) :: &
     Gradient_GC
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nBlocksMax) :: tmp3D
-  real, dimension(-1:nLons + 2, -1:nLats + 2, nBlocksMax)             :: tmp2D
+  ! (-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax) and
+  ! (-1:nLons + 2, -1:nLats + 2, nBlocksMax): allocated, not on the stack
+  real, allocatable :: tmp3D(:, :, :, :), tmp2D(:, :, :)
 
   real :: aLat, aLon, gLat, gLon, Date, sLat, sLon, gLatMC, gLonMC
 
@@ -78,6 +82,9 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   logical :: UseNewTrace = .false.
 
   external :: matvec_gitm
+
+  allocate(tmp3D(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), &
+           tmp2D(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
 
   if (Debug) &
     write(*, *) 'DBG: entered UA_calc_electrodynamics: ', &
@@ -220,19 +227,21 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
           aLat = MagLatMC(i, j)
           aLon = MagLonMC(i, j)
 
-          if (i > 1) then
-            sLat = GeoLatMC(i - 1, j)
-            sLon = GeoLonMC(i - 1, j)
-          elseif (j > 1) then
-            sLat = GeoLatMC(i, j - 1)
-            sLon = GeoLonMC(i, j - 1)
+          ! apex_to_geo searches from the starting point (sLat, sLon), in
+          ! degrees, to a loose tolerance, so the result depends on it.
+          ! Start from the previous point of the same column: the columns
+          ! are split among the processors, so this does not depend on
+          ! the number of processors.
+          if (j > 1) then
+            sLat = GeoLatMC(i, j - 1)*180.0/pi
+            sLon = GeoLonMC(i, j - 1)*180.0/pi
           else
             sLat = -100.0
           endif
 
           ! Map the MC grid at the lowest physical grid cell's altitude
           ! (same alt the field is traced from)
-          ReferenceAlt = Altitude_GB(1, 1, 1, 1)/1000.0
+          ReferenceAlt = AltitudeColumn_G(1)/1000.0
 
           call apex_to_geo(date, aLat, aLon, ReferenceAlt, &
                            gLat, gLon, sLat, sLon)
@@ -245,7 +254,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
           aLat = MagLatMC(i, j)
           aLon = MagLonMC(i, j)
 
-          ReferenceAlt = Altitude_GB(1, 1, 1, 1)/1000.0
+          ReferenceAlt = AltitudeColumn_G(1)/1000.0
 
           call dipole_to_geo(aLat, aLon, ReferenceAlt, gLat, gLon)
           GeoLatMC(i, j) = gLat*pi/180.0
@@ -346,6 +355,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   q2 = Element_Charge*Element_Charge
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
     if (Debug) write(*, *) 'DBG: starting block ', iBlock, ' of ', nBlocks
 
     ! Update collisions & gyrofreqs, this runs before calc_GITM_sources
@@ -355,123 +365,131 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     e_density = IDensityS(:, :, :, ie_, iBlock)
 
     ! Should probably improve these collision frequencies:
-    Vi = Collisions(:, :, :, iVIN_)
-    Ve = Collisions(:, :, :, iVEN_) ! + Collisions(:,:,:,iVEI_)
+    Vi = Collisions(:, :, :, iVIN_, iBlock)
+    Ve = Collisions(:, :, :, iVEN_, iBlock) ! + Collisions(:,:,:,iVEI_,iBlock)
 
-    MeVen = Mass_Electron*Collisions(:, :, :, iVEN_)
-    MeVei = Mass_Electron*Collisions(:, :, :, iVEI_)
-    MiVin = MeanIonMass*Collisions(:, :, :, iVIN_)
+    MeVen = Mass_Electron*Collisions(:, :, :, iVEN_, iBlock)
+    MeVei = Mass_Electron*Collisions(:, :, :, iVEI_, iBlock)
+    MiVin = MeanIonMass(:, :, :, iBlock)*Collisions(:, :, :, iVIN_, iBlock)
 
-    VeOe = Ve**2 + e_gyro**2
-    ViOi = Vi**2 + i_gyro**2
+    VeOe = Ve**2 + e_gyro(:, :, :, iBlock)**2
+    ViOi = Vi**2 + i_gyro(:, :, :, iBlock)**2
 
-    Sigma_0 = q2*E_Density*(1.0/MeVen + 1.0/MiVin)
+    Sigma_0(:, :, :, iBlock) = q2*E_Density*(1.0/MeVen + 1.0/MiVin)
 
-    Sigma_Pedersen = ((1.0/MeVen)*(Ve*Ve/VeOe) + &
-                      (1.0/MiVin)*(Vi*Vi/ViOi))*E_Density*q2
+    Sigma_Pedersen(:, :, :, iBlock) = ((1.0/MeVen)*(Ve*Ve/VeOe) + &
+                                       (1.0/MiVin)*(Vi*Vi/ViOi))*E_Density*q2
 
-    Sigma_Hall = ((1.0/MeVen)*(Ve*e_gyro/VeOe) - &
-                  (1.0/MiVin)*(Vi*i_gyro/ViOi))*E_Density*q2
+    Sigma_Hall(:, :, :, iBlock) = &
+      ((1.0/MeVen)*(Ve*e_gyro(:, :, :, iBlock)/VeOe) - &
+       (1.0/MiVin)*(Vi*i_gyro(:, :, :, iBlock)/ViOi))*E_Density*q2
 
     PedersenConductance(:, :, iBlock) = 0.0
     HallConductance(:, :, iBlock) = 0.0
 
-    do k = 1, nAlts
-      PedersenConductance(:, :, iBlock) = PedersenConductance(:, :, iBlock) + &
-                                          Sigma_Pedersen(:, :, k)*dAlt_GB(:, :, k, iBlock)
-      HallConductance(:, :, iBlock) = HallConductance(:, :, iBlock) + &
-                                      Sigma_Hall(:, :, k)*dAlt_GB(:, :, k, iBlock)
+    ! Column sums in the original iAlt = 1, nAlts order (alt innermost)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          PedersenConductance(iLon, iLat, iBlock) = &
+            PedersenConductance(iLon, iLat, iBlock) + &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+          HallConductance(iLon, iLat, iBlock) = &
+            HallConductance(iLon, iLat, iBlock) + &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
     call report("Starting Conductances", 2)
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
 
-    do k = -1, nAlts + 2
-      do j = -1, nLats + 2
-        do i = -1, nLons + 2
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = -1, nAlts + 2
 
-          sigmap_d1d1_d(i, j, k) = &
-            Sigma_Pedersen(i, j, k)* &
-            sum(b0_d1(i, j, k, :, iBlock)**2)/ &
-            b0_cD(i, j, k, iBlock)
+          sigmap_d1d1_d(iAlt, iLon, iLat) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)* &
+            sum(b0_d1(iAlt, iLon, iLat, :, iBlock)**2)/ &
+            b0_cD(iAlt, iLon, iLat, iBlock)
 
-          sigmap_d2d2_d(i, j, k) = &
-            Sigma_Pedersen(i, j, k)* &
-            sum(b0_d2(i, j, k, :, iBlock)**2)/ &
-            b0_cD(i, j, k, iBlock)
+          sigmap_d2d2_d(iAlt, iLon, iLat) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)* &
+            sum(b0_d2(iAlt, iLon, iLat, :, iBlock)**2)/ &
+            b0_cD(iAlt, iLon, iLat, iBlock)
 
-          sigmah(i, j, k) = Sigma_Hall(i, j, k)
-          sigmap_d1d2_d(i, j, k) = &
-            Sigma_Pedersen(i, j, k)* &
-            sum(b0_d1(i, j, k, :, iBlock)* &
-                b0_d2(i, j, k, :, iBlock))/ &
-            b0_cD(i, j, k, iBlock)
+          sigmah(iAlt, iLon, iLat) = Sigma_Hall(iAlt, iLon, iLat, iBlock)
+          sigmap_d1d2_d(iAlt, iLon, iLat) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)* &
+            sum(b0_d1(iAlt, iLon, iLat, :, iBlock)* &
+                b0_d2(iAlt, iLon, iLat, :, iBlock))/ &
+            b0_cD(iAlt, iLon, iLat, iBlock)
 
           ! Don't know why Richmond names these Ue1 and Ue2, when the
           ! paper describes them as being Uei = di . U
-          ue1(i, j, k) = sum( &
-                         Velocity(i, j, k, :, iBlock)*b0_d1(i, j, k, :, iBlock))
+          ue1(iAlt, iLon, iLat) = sum( &
+                         Velocity(iAlt, iLon, iLat, :, iBlock)*b0_d1(iAlt, iLon, iLat, :, iBlock))
 
-          ue2(i, j, k) = sum( &
-                         Velocity(i, j, k, :, iBlock)*b0_d2(i, j, k, :, iBlock))
+          ue2(iAlt, iLon, iLat) = sum( &
+                         Velocity(iAlt, iLon, iLat, :, iBlock)*b0_d2(iAlt, iLon, iLat, :, iBlock))
 
-          Ed1(i, j, k) = sum( &
-                         EField(i, j, k, :)*b0_d1(i, j, k, :, iBlock))/ &
-                         sqrt(sum(b0_d1(i, j, k, :, iBlock)**2))
+          Ed1(iAlt, iLon, iLat, iBlock) = sum( &
+                         EField(iAlt, iLon, iLat, :, iBlock)*b0_d1(iAlt, iLon, iLat, :, iBlock))/ &
+                         sqrt(sum(b0_d1(iAlt, iLon, iLat, :, iBlock)**2))
 
-          Ed2(i, j, k) = sum( &
-                         EField(i, j, k, :)*b0_d2(i, j, k, :, iBlock))/ &
-                         sqrt(sum(b0_d2(i, j, k, :, iBlock)**2))
+          Ed2(iAlt, iLon, iLat, iBlock) = sum( &
+                         EField(iAlt, iLon, iLat, :, iBlock)*b0_d2(iAlt, iLon, iLat, :, iBlock))/ &
+                         sqrt(sum(b0_d2(iAlt, iLon, iLat, :, iBlock)**2))
 
           ! These are from eqns 5.19 and 5.20
-          kmp(i, j, k) = ue2(i, j, k)*sigmap_d1d1_d(i, j, k) + &
-                         (sigmah(i, j, k) - sigmap_d1d2_d(i, j, k))*ue1(i, j, k)
+          kmp(iAlt, iLon, iLat) = ue2(iAlt, iLon, iLat)*sigmap_d1d1_d(iAlt, iLon, iLat) + &
+                         (sigmah(iAlt, iLon, iLat) - sigmap_d1d2_d(iAlt, iLon, iLat))*ue1(iAlt, iLon, iLat)
 
-          kml(i, j, k) = (sigmah(i, j, k) + sigmap_d1d2_d(i, j, k))*ue2(i, j, k) - &
-                         ue1(i, j, k)*sigmap_d2d2_d(i, j, k)
+          kml(iAlt, iLon, iLat) = (sigmah(iAlt, iLon, iLat) + sigmap_d1d2_d(iAlt, iLon, iLat))*ue2(iAlt, iLon, iLat) - &
+                         ue1(iAlt, iLon, iLat)*sigmap_d2d2_d(iAlt, iLon, iLat)
 
           ! The Capital D is removed from the sigmah, since the d1d?_d are /D...
-          je1(i, j, k) = sigmap_d1d1_d(i, j, k)*(Ed1(i, j, k) + ue2(i, j, k)*b0_be3(i, j, k, iBlock)) + &
-                         (sigmap_d1d2_d(i, j, k) - sigmah(i, j, k))* &
-                         (Ed2(i, j, k) - ue1(i, j, k)*b0_be3(i, j, k, iBlock))
+          je1(iAlt, iLon, iLat, iBlock) = sigmap_d1d1_d(iAlt, iLon, iLat)*(Ed1(iAlt, iLon, iLat, iBlock) + ue2(iAlt, iLon, iLat)*b0_be3(iAlt, iLon, iLat, iBlock)) + &
+                         (sigmap_d1d2_d(iAlt, iLon, iLat) - sigmah(iAlt, iLon, iLat))* &
+                         (Ed2(iAlt, iLon, iLat, iBlock) - ue1(iAlt, iLon, iLat)*b0_be3(iAlt, iLon, iLat, iBlock))
 
-          je2(i, j, k) = sigmap_d2d2_d(i, j, k)*(Ed2(i, j, k) - ue1(i, j, k)*b0_be3(i, j, k, iBlock)) + &
-                         (sigmap_d1d2_d(i, j, k) + sigmah(i, j, k))* &
-                         (Ed1(i, j, k) + ue2(i, j, k)*b0_be3(i, j, k, iBlock))
+          je2(iAlt, iLon, iLat, iBlock) = sigmap_d2d2_d(iAlt, iLon, iLat)*(Ed2(iAlt, iLon, iLat, iBlock) - ue1(iAlt, iLon, iLat)*b0_be3(iAlt, iLon, iLat, iBlock)) + &
+                         (sigmap_d1d2_d(iAlt, iLon, iLat) + sigmah(iAlt, iLon, iLat))* &
+                         (Ed1(iAlt, iLon, iLat, iBlock) + ue2(iAlt, iLon, iLat)*b0_be3(iAlt, iLon, iLat, iBlock))
 
           ! General conductivity tensor in geographic (East,North,Up)
           ! coordinates, from Richmond (1995) Eq. (2.1):
           !   J = sigma_P F + sigma_H (b x F) + sigma_0 b(b.F)
           ! Uses full (bE,bN,bU) to handle magnetic declination.
 
-          bE = B0(i, j, k, iEast_, iBlock)/B0(i, j, k, iMag_, iBlock)
-          bN = B0(i, j, k, iNorth_, iBlock)/B0(i, j, k, iMag_, iBlock)
-          bU = B0(i, j, k, iUp_, iBlock)/B0(i, j, k, iMag_, iBlock)
+          bE = B0(iAlt, iLon, iLat, iEast_, iBlock)/B0(iAlt, iLon, iLat, iMag_, iBlock)
+          bN = B0(iAlt, iLon, iLat, iNorth_, iBlock)/B0(iAlt, iLon, iLat, iMag_, iBlock)
+          bU = B0(iAlt, iLon, iLat, iUp_, iBlock)/B0(iAlt, iLon, iLat, iMag_, iBlock)
 
-          SigmaR(i, j, k, iEast_, iEast_) = &
-            Sigma_Pedersen(i, j, k)*(1.0 - bE*bE) + Sigma_0(i, j, k)*bE*bE
-          SigmaR(i, j, k, iEast_, iNorth_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bE*bN - &
-            Sigma_Hall(i, j, k)*bU
-          SigmaR(i, j, k, iEast_, iUp_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bE*bU + &
-            Sigma_Hall(i, j, k)*bN
-          SigmaR(i, j, k, iNorth_, iEast_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bE*bN + &
-            Sigma_Hall(i, j, k)*bU
-          SigmaR(i, j, k, iNorth_, iNorth_) = &
-            Sigma_Pedersen(i, j, k)*(1.0 - bN*bN) + Sigma_0(i, j, k)*bN*bN
-          SigmaR(i, j, k, iNorth_, iUp_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bN*bU - &
-            Sigma_Hall(i, j, k)*bE
-          SigmaR(i, j, k, iUp_, iEast_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bE*bU - &
-            Sigma_Hall(i, j, k)*bN
-          SigmaR(i, j, k, iUp_, iNorth_) = &
-            (Sigma_0(i, j, k) - Sigma_Pedersen(i, j, k))*bN*bU + &
-            Sigma_Hall(i, j, k)*bE
-          SigmaR(i, j, k, iUp_, iUp_) = &
-            Sigma_Pedersen(i, j, k)*(1.0 - bU*bU) + Sigma_0(i, j, k)*bU*bU
+          SigmaR(iAlt, iLon, iLat, iEast_, iEast_, iBlock) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)*(1.0 - bE*bE) + Sigma_0(iAlt, iLon, iLat, iBlock)*bE*bE
+          SigmaR(iAlt, iLon, iLat, iEast_, iNorth_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bE*bN - &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bU
+          SigmaR(iAlt, iLon, iLat, iEast_, iUp_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bE*bU + &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bN
+          SigmaR(iAlt, iLon, iLat, iNorth_, iEast_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bE*bN + &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bU
+          SigmaR(iAlt, iLon, iLat, iNorth_, iNorth_, iBlock) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)*(1.0 - bN*bN) + Sigma_0(iAlt, iLon, iLat, iBlock)*bN*bN
+          SigmaR(iAlt, iLon, iLat, iNorth_, iUp_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bN*bU - &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bE
+          SigmaR(iAlt, iLon, iLat, iUp_, iEast_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bE*bU - &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bN
+          SigmaR(iAlt, iLon, iLat, iUp_, iNorth_, iBlock) = &
+            (Sigma_0(iAlt, iLon, iLat, iBlock) - Sigma_Pedersen(iAlt, iLon, iLat, iBlock))*bN*bU + &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*bE
+          SigmaR(iAlt, iLon, iLat, iUp_, iUp_, iBlock) = &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)*(1.0 - bU*bU) + Sigma_0(iAlt, iLon, iLat, iBlock)*bU*bU
         enddo
       enddo
     enddo
@@ -479,32 +497,32 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     call report("Ending Conductances", 2)
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
 
-    UxB(:, :, :, iEast_) = &
+    UxB(:, :, :, iEast_, iBlock) = &
       Velocity(:, :, :, iNorth_, iBlock)*B0(:, :, :, iUp_, iBlock) - &
       Velocity(:, :, :, iUp_, iBlock)*B0(:, :, :, iNorth_, iBlock)
 
-    UxB(:, :, :, iNorth_) = -( &
+    UxB(:, :, :, iNorth_, iBlock) = -( &
                             Velocity(:, :, :, iEast_, iBlock)*B0(:, :, :, iUp_, iBlock) - &
                             Velocity(:, :, :, iUp_, iBlock)*B0(:, :, :, iEast_, iBlock))
 
-    UxB(:, :, :, iUp_) = &
+    UxB(:, :, :, iUp_, iBlock) = &
       Velocity(:, :, :, iEast_, iBlock)*B0(:, :, :, iNorth_, iBlock) - &
       Velocity(:, :, :, iNorth_, iBlock)*B0(:, :, :, iEast_, iBlock)
 
-    Ju(:, :, :, iEast_) = &
-      SigmaR(:, :, :, iEast_, iEast_)*UxB(:, :, :, iEast_) + &
-      SigmaR(:, :, :, iEast_, iNorth_)*UxB(:, :, :, iNorth_) + &
-      SigmaR(:, :, :, iEast_, iUp_)*UxB(:, :, :, iUp_)
+    Ju(:, :, :, iEast_, iBlock) = &
+      SigmaR(:, :, :, iEast_, iEast_, iBlock)*UxB(:, :, :, iEast_, iBlock) + &
+      SigmaR(:, :, :, iEast_, iNorth_, iBlock)*UxB(:, :, :, iNorth_, iBlock) + &
+      SigmaR(:, :, :, iEast_, iUp_, iBlock)*UxB(:, :, :, iUp_, iBlock)
 
-    Ju(:, :, :, iNorth_) = &
-      SigmaR(:, :, :, iNorth_, iEast_)*UxB(:, :, :, iEast_) + &
-      SigmaR(:, :, :, iNorth_, iNorth_)*UxB(:, :, :, iNorth_) + &
-      SigmaR(:, :, :, iNorth_, iUp_)*UxB(:, :, :, iUp_)
+    Ju(:, :, :, iNorth_, iBlock) = &
+      SigmaR(:, :, :, iNorth_, iEast_, iBlock)*UxB(:, :, :, iEast_, iBlock) + &
+      SigmaR(:, :, :, iNorth_, iNorth_, iBlock)*UxB(:, :, :, iNorth_, iBlock) + &
+      SigmaR(:, :, :, iNorth_, iUp_, iBlock)*UxB(:, :, :, iUp_, iBlock)
 
-    Ju(:, :, :, iUp_) = &
-      SigmaR(:, :, :, iUp_, iEast_)*UxB(:, :, :, iEast_) + &
-      SigmaR(:, :, :, iUp_, iNorth_)*UxB(:, :, :, iNorth_) + &
-      SigmaR(:, :, :, iUp_, iUp_)*UxB(:, :, :, iUp_)
+    Ju(:, :, :, iUp_, iBlock) = &
+      SigmaR(:, :, :, iUp_, iEast_, iBlock)*UxB(:, :, :, iEast_, iBlock) + &
+      SigmaR(:, :, :, iUp_, iNorth_, iBlock)*UxB(:, :, :, iNorth_, iBlock) + &
+      SigmaR(:, :, :, iUp_, iUp_, iBlock)*UxB(:, :, :, iUp_, iBlock)
 
     ! We want to take the divergence of Ju perpendicular to the
     ! magnetic field line.
@@ -512,120 +530,127 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     call report("JuDotB", 2)
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
 
-    do iAlt = -1, nAlts + 2
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = -1, nAlts + 2
 
-          JuDotB(iLon, iLat, iAlt) = sum( &
-                                     Ju(iLon, iLat, iAlt, :)* &
-                                     B0(iLon, iLat, iAlt, 1:3, iBlock)/B0(iLon, iLat, iAlt, iMag_, iBlock))
+          JuDotB(iAlt, iLon, iLat) = sum( &
+                                     Ju(iAlt, iLon, iLat, :, iBlock)* &
+                                     B0(iAlt, iLon, iLat, 1:3, iBlock)/B0(iAlt, iLon, iLat, iMag_, iBlock))
 
         enddo
       enddo
     enddo
 
-    DivJu = 0.0
+    DivJu(:, :, :, iBlock) = 0.0
 
     do iDir = 1, 3
 
-      call UAM_Gradient_GC(Ju(:, :, :, iDir), Gradient_GC, iBlock)
-      DivJu(:, :, :) = DivJu(:, :, :) + Gradient_GC(:, :, 1:nAlts, iDir)
+      call UAM_Gradient_GC(Ju(:, :, :, iDir, iBlock), Gradient_GC, iBlock)
+      DivJu(:, :, :, iBlock) = DivJu(:, :, :, iBlock) + Gradient_GC(1:nAlts, :, :, iDir)
 
       call UAM_Gradient_GC(JuDotB(:, :, :), Gradient_GC, iBlock)
-      DivJu(:, :, :) = DivJu(:, :, :) - Gradient_GC(:, :, 1:nAlts, iDir)* &
-                       B0(:, :, 1:nAlts, iDir, iBlock)/B0(:, :, 1:nAlts, iMag_, iBlock)
+      DivJu(:, :, :, iBlock) = DivJu(:, :, :, iBlock) - Gradient_GC(1:nAlts, :, :, iDir)* &
+                       B0(1:nAlts, :, :, iDir, iBlock)/B0(1:nAlts, :, :, iMag_, iBlock)
 
     enddo
 
-    DivJuAlt = 0.0
-    do k = 1, nAlts
-      DivJuAlt(:, :) = DivJuAlt(:, :) + DivJu(:, :, k)*dAlt_GB(:, :, k, iBlock)
+    DivJuAlt(:, :, iBlock) = 0.0
+    ! Column sum in the original iAlt = 1, nAlts order (alt innermost)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          DivJuAlt(iLon, iLat, iBlock) = DivJuAlt(iLon, iLat, iBlock) + &
+            DivJu(iAlt, iLon, iLat, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
     call report("Field-line integrals", 2)
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
 
-    PedersenFieldLine = 0.0
-    HallFieldLine = 0.0
-    DivJuFieldLine = 0.0
+    PedersenFieldLine(:, :, iBlock) = 0.0
+    HallFieldLine(:, :, iBlock) = 0.0
+    DivJuFieldLine(:, :, iBlock) = 0.0
 
-    SigmaPP = 0.0
-    SigmaLL = 0.0
-    SigmaHH = 0.0
-    SigmaCC = 0.0
+    SigmaPP(:, :, iBlock) = 0.0
+    SigmaLL(:, :, iBlock) = 0.0
+    SigmaHH(:, :, iBlock) = 0.0
+    SigmaCC(:, :, iBlock) = 0.0
 
-    KDpm = 0.0
-    KDlm = 0.0
+    KDpm(:, :, iBlock) = 0.0
+    KDlm(:, :, iBlock) = 0.0
 
-    Kpm = 0.0
-    Klm = 0.0
+    Kpm(:, :, iBlock) = 0.0
+    Klm(:, :, iBlock) = 0.0
 
     if (UseNewTrace) then
 
-      tmp3d(:, :, :, 1) = Sigma_Hall
+      tmp3d(:, :, :, 1) = Sigma_Hall(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      sigmahh = tmp2d(:, :, 1)
+      sigmahh(:, :, iBlock) = tmp2d(:, :, 1)
 
       tmp3d(:, :, :, 1) = sigmap_d2d2_d
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      sigmall = tmp2d(:, :, 1)
+      sigmall(:, :, iBlock) = tmp2d(:, :, 1)
 
       tmp3d(:, :, :, 1) = sigmap_d1d2_d
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      sigmaCC = tmp2d(:, :, 1)
+      sigmaCC(:, :, iBlock) = tmp2d(:, :, 1)
 
       tmp3d(:, :, :, 1) = sigmap_d1d1_d
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      sigmaPP = tmp2d(:, :, 1)
+      sigmaPP(:, :, iBlock) = tmp2d(:, :, 1)
 
       tmp3d(:, :, :, 1) = kmp
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      KDpm = tmp2d(:, :, 1)
+      KDpm(:, :, iBlock) = tmp2d(:, :, 1)
 
       tmp3d(:, :, :, 1) = kml
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      KDlm = tmp2d(:, :, 1)
+      KDlm(:, :, iBlock) = tmp2d(:, :, 1)
 
-      tmp3d(:, :, :, 1) = je1
+      tmp3d(:, :, :, 1) = je1(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      Kpm = tmp2d(:, :, 1)
+      Kpm(:, :, iBlock) = tmp2d(:, :, 1)
 
-      tmp3d(:, :, :, 1) = je2
+      tmp3d(:, :, :, 1) = je2(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      Klm = tmp2d(:, :, 1)
+      Klm(:, :, iBlock) = tmp2d(:, :, 1)
 
-      tmp3d(:, :, :, 1) = Sigma_Pedersen
+      tmp3d(:, :, :, 1) = Sigma_Pedersen(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      PedersenFieldLine = tmp2d(:, :, 1)
+      PedersenFieldLine(:, :, iBlock) = tmp2d(:, :, 1)
 
-      tmp3d(:, :, :, 1) = Sigma_Hall
+      tmp3d(:, :, :, 1) = Sigma_Hall(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      HallFieldLine = tmp2d(:, :, 1)
+      HallFieldLine(:, :, iBlock) = tmp2d(:, :, 1)
 
-      tmp3d(:, :, 1:nAlts, 1) = DivJu
+      tmp3d(1:nAlts, :, :, 1) = DivJu(:, :, :, iBlock)
       tmp2d = 0.0
       call MMT_Integrate(tmp3d, tmp2d)
-      DivJuFieldLine = tmp2d(:, :, 1)
+      DivJuFieldLine(:, :, iBlock) = tmp2d(:, :, 1)
 
     else
 
-      LengthFieldLine = 0.0
+      LengthFieldLine(:, :, iBlock) = 0.0
 
-      do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+      ! Each (iLon, iLat) field line is independent: lat outer, lon inner
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
 
-          GeoLat = Latitude(iLat, iBlock)
-          GeoLon = Longitude(iLon, iBlock)
+          GeoLat = Latitude_GB(iLon, iLat, iBlock)
+          GeoLon = Longitude_GB(iLon, iLat, iBlock)
 
           if (GeoLat > pi/2.) then
             GeoLat = pi - GeoLat
@@ -639,7 +664,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
           GeoLon = mod(GeoLon, twopi)
           if (GeoLon < 0.) GeoLon = GeoLon + twopi
 
-          GeoAlt = Altitude_GB(iLon, iLat, 1, iBlock)
+          GeoAlt = Altitude_GB(1, iLon, iLat, iBlock)
           IsDone = .false.
           len = 200.0
           xAlt = 1.0
@@ -655,75 +680,75 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
           do while (.not. IsDone)
 
             sp_d1d1_d = &
-              xAlt*sigmap_d1d1_d(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*sigmap_d1d1_d(iLon, iLat, iAlt + 1)
+              xAlt*sigmap_d1d1_d(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*sigmap_d1d1_d(iAlt + 1, iLon, iLat)
 
             sp_d2d2_d = &
-              xAlt*sigmap_d2d2_d(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*sigmap_d2d2_d(iLon, iLat, iAlt + 1)
+              xAlt*sigmap_d2d2_d(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*sigmap_d2d2_d(iAlt + 1, iLon, iLat)
 
             sp_d1d2_d = &
-              xAlt*sigmap_d1d2_d(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*sigmap_d1d2_d(iLon, iLat, iAlt + 1)
+              xAlt*sigmap_d1d2_d(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*sigmap_d1d2_d(iAlt + 1, iLon, iLat)
 
             sh = &
-              xAlt*sigmah(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*sigmah(iLon, iLat, iAlt + 1)
+              xAlt*sigmah(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*sigmah(iAlt + 1, iLon, iLat)
 
             kdpm_s = &
-              xAlt*kmp(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*kmp(iLon, iLat, iAlt + 1)
+              xAlt*kmp(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*kmp(iAlt + 1, iLon, iLat)
 
             kdlm_s = &
-              xAlt*kml(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*kml(iLon, iLat, iAlt + 1)
+              xAlt*kml(iAlt, iLon, iLat) + &
+              (1.0 - xAlt)*kml(iAlt + 1, iLon, iLat)
 
             je1_s = &
-              xAlt*je1(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*je1(iLon, iLat, iAlt + 1)
+              xAlt*je1(iAlt, iLon, iLat, iBlock) + &
+              (1.0 - xAlt)*je1(iAlt + 1, iLon, iLat, iBlock)
 
             je2_s = &
-              xAlt*je2(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*je2(iLon, iLat, iAlt + 1)
+              xAlt*je2(iAlt, iLon, iLat, iBlock) + &
+              (1.0 - xAlt)*je2(iAlt + 1, iLon, iLat, iBlock)
 
             ped = &
-              xAlt*Sigma_Pedersen(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*Sigma_Pedersen(iLon, iLat, iAlt + 1)
+              xAlt*Sigma_Pedersen(iAlt, iLon, iLat, iBlock) + &
+              (1.0 - xAlt)*Sigma_Pedersen(iAlt + 1, iLon, iLat, iBlock)
             hal = &
-              xAlt*Sigma_Hall(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*Sigma_Hall(iLon, iLat, iAlt + 1)
+              xAlt*Sigma_Hall(iAlt, iLon, iLat, iBlock) + &
+              (1.0 - xAlt)*Sigma_Hall(iAlt + 1, iLon, iLat, iBlock)
             dju = &
-              xAlt*DivJu(iLon, iLat, iAlt) + &
-              (1.0 - xAlt)*DivJu(iLon, iLat, iAlt + 1)
+              xAlt*DivJu(iAlt, iLon, iLat, iBlock) + &
+              (1.0 - xAlt)*DivJu(iAlt + 1, iLon, iLat, iBlock)
 
-            SigmaPP(iLon, iLat) = SigmaPP(iLon, iLat) + len*sp_d1d1_d
+            SigmaPP(iLon, iLat, iBlock) = SigmaPP(iLon, iLat, iBlock) + len*sp_d1d1_d
 
-            if (SigmaPP(iLon, iLat) > 1000.) write(*, *) "integrating :", &
-              iLon, iLat, iAlt, SigmaPP(iLon, iLat), len, sp_d1d1_d, &
-              Sigma_Pedersen(iLon, iLat, iAlt), &
-              b0_d1(iLon, iLat, iAlt, 1:3, iBlock), &
-              b0_cD(iLon, iLat, iAlt, iBlock), iBlock, iProc
+            if (SigmaPP(iLon, iLat, iBlock) > 1000.) write(*, *) "integrating :", &
+              iLon, iLat, iAlt, SigmaPP(iLon, iLat, iBlock), len, sp_d1d1_d, &
+              Sigma_Pedersen(iAlt, iLon, iLat, iBlock), &
+              b0_d1(iAlt, iLon, iLat, 1:3, iBlock), &
+              b0_cD(iAlt, iLon, iLat, iBlock), iBlock, iProc
 
-            SigmaLL(iLon, iLat) = SigmaLL(iLon, iLat) + len*sp_d2d2_d
-            SigmaHH(iLon, iLat) = SigmaHH(iLon, iLat) + len*sh
+            SigmaLL(iLon, iLat, iBlock) = SigmaLL(iLon, iLat, iBlock) + len*sp_d2d2_d
+            SigmaHH(iLon, iLat, iBlock) = SigmaHH(iLon, iLat, iBlock) + len*sh
 
-            SigmaCC(iLon, iLat) = SigmaCC(iLon, iLat) + len*sp_d1d2_d
+            SigmaCC(iLon, iLat, iBlock) = SigmaCC(iLon, iLat, iBlock) + len*sp_d1d2_d
 
-            KDpm(iLon, iLat) = KDpm(iLon, iLat) + len*kdpm_s
-            KDlm(iLon, iLat) = KDlm(iLon, iLat) + len*kdlm_s
+            KDpm(iLon, iLat, iBlock) = KDpm(iLon, iLat, iBlock) + len*kdpm_s
+            KDlm(iLon, iLat, iBlock) = KDlm(iLon, iLat, iBlock) + len*kdlm_s
 
-            Kpm(iLon, iLat) = Kpm(iLon, iLat) + len*je1_s
-            Klm(iLon, iLat) = Klm(iLon, iLat) + len*je2_s
+            Kpm(iLon, iLat, iBlock) = Kpm(iLon, iLat, iBlock) + len*je1_s
+            Klm(iLon, iLat, iBlock) = Klm(iLon, iLat, iBlock) + len*je2_s
 
-            PedersenFieldLine(iLon, iLat) = &
-              PedersenFieldLine(iLon, iLat) + len*ped
-            HallFieldLine(iLon, iLat) = &
-              HallFieldLine(iLon, iLat) + len*hal
-            DivJuFieldLine(iLon, iLat) = &
-              DivJuFieldLine(iLon, iLat) + len*dju
+            PedersenFieldLine(iLon, iLat, iBlock) = &
+              PedersenFieldLine(iLon, iLat, iBlock) + len*ped
+            HallFieldLine(iLon, iLat, iBlock) = &
+              HallFieldLine(iLon, iLat, iBlock) + len*hal
+            DivJuFieldLine(iLon, iLat, iBlock) = &
+              DivJuFieldLine(iLon, iLat, iBlock) + len*dju
 
-            LengthFieldLine(iLon, iLat) = &
-              LengthFieldLine(iLon, iLat) + len
+            LengthFieldLine(iLon, iLat, iBlock) = &
+              LengthFieldLine(iLon, iLat, iBlock) + len
 
             CALL get_magfield(GeoLat*180.0/pi, GeoLon*180.0/pi, GeoALT/1000.0, &
                               XMAG, YMAG, ZMAG)
@@ -733,14 +758,14 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
             else
               bmag = sqrt(xmag*xmag + ymag*ymag + zmag*zmag)
               GeoAlt = GeoAlt + abs(zmag)/bmag*len
-              if (GeoAlt > Altitude_GB(iLon, iLat, nAlts, iBlock)) then
+              if (GeoAlt > Altitude_GB(nAlts, iLon, iLat, iBlock)) then
                 IsDone = .true.
               else
-                if (GeoAlt > Altitude_GB(iLon, iLat, iAlt + 1, iBlock)) &
+                if (GeoAlt > Altitude_GB(iAlt + 1, iLon, iLat, iBlock)) &
                   iAlt = iAlt + 1
-                xAlt = (Altitude_GB(iLon, iLat, iAlt + 1, iBlock) - GeoAlt)/ &
-                       (Altitude_GB(iLon, iLat, iAlt + 1, iBlock) &
-                        - Altitude_GB(iLon, iLat, iAlt, iBlock))
+                xAlt = (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) - GeoAlt)/ &
+                       (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) &
+                        - Altitude_GB(iAlt, iLon, iLat, iBlock))
                 GeoLat = GeoLat + signz*xmag/bmag*len/(RBody + GeoAlt)
                 GeoLon = GeoLon + &
                          signz*ymag/bmag*len/(RBody + GeoAlt)/cos(GeoLat)
@@ -1692,7 +1717,7 @@ contains
 
   subroutine calc_mltlocal
 
-    magloctime_local = mod(MLT(0:nLons + 1, 0:nLats + 1, 1) + 24.0, 24.0)
+    magloctime_local = mod(MLT(1, 0:nLons + 1, 0:nLats + 1, iBlock) + 24.0, 24.0)
     do iLat = 0, nLats + 1
       do iLon = 0, nLons
         dl = magloctime_local(iLon + 1, iLat) - magloctime_local(iLon, iLat)
@@ -1724,6 +1749,7 @@ contains
   subroutine find_mag_point(juline, shline, spline, length, &
                             sppline, sllline, shhline, sccline, kdpline, kdlline, be3, &
                             kpline, klline)
+    use ModGitmGeometry, only: CoordJ_GB, CoordK_GB, lonlat_to_coord
 
     real, intent(out) :: juline, shline, spline, &
                          sppline, sllline, shhline, sccline, kdpline, kdlline, &
@@ -1731,7 +1757,8 @@ contains
 
     integer :: ii, jj
 
-    real :: dip, dec, length, mfac, lfac, gmlt, gmlt2, cdip, sdip, mt
+    real :: dip, dec, length, mfac, lfac, gmlt, gmlt2, cdip, sdip, mt, LonMC
+    real :: CoordJMC, CoordKMC
 
     logical :: IsFound
 
@@ -1750,55 +1777,66 @@ contains
     kpline = 0.0
     klline = 0.0
 
-    if (gLatMC > Latitude(nLats + 1, iBlock)) return
-    if (gLatMC < Latitude(0, iBlock)) return
+    ! Each point is taken by the one block whose physical extent contains
+    ! it (LonFace_IB, LatFace_IB), whatever the decomposition and the
+    ! refinement; the interpolation may still use the first ghost cells.
+    LonMC = modulo(gLonMC, twopi)
+    call lonlat_to_coord(LonMC, gLatMC, CoordJMC, CoordKMC)
+    if (CoordJMC < LonFace_IB(1, iBlock) .or. CoordJMC >= LonFace_IB(2, iBlock)) &
+      return
+    if (CoordKMC < LatFace_IB(1, iBlock) .or. CoordKMC >= LatFace_IB(2, iBlock)) &
+      return
 
-    if (gLonMC > Longitude(nLons + 1, iBlock)) return
-    if (gLonMC < Longitude(0, iBlock)) return
+    if (CoordKMC > CoordK_GB(nLats + 1, iBlock)) return
+    if (CoordKMC < CoordK_GB(0, iBlock)) return
+
+    if (CoordJMC > CoordJ_GB(nLons + 1, iBlock)) return
+    if (CoordJMC < CoordJ_GB(0, iBlock)) return
 
     IsFound = .false.
     jj = -1
     do while (.not. IsFound)
       jj = jj + 1
-      if (gLatMC >= Latitude(jj, iBlock) .and. &
-          gLatMC < Latitude(jj + 1, iBlock)) IsFound = .true.
+      if (CoordKMC >= CoordK_GB(jj, iBlock) .and. &
+          CoordKMC < CoordK_GB(jj + 1, iBlock)) IsFound = .true.
     enddo
 
     IsFound = .false.
     ii = -1
     do while (.not. IsFound)
       ii = ii + 1
-      if (gLonMC >= Longitude(ii, iBlock) .and. &
-          gLonMC < Longitude(ii + 1, iBlock)) IsFound = .true.
+      if (CoordJMC >= CoordJ_GB(ii, iBlock) .and. &
+          CoordJMC < CoordJ_GB(ii + 1, iBlock)) IsFound = .true.
     enddo
 
-    mfac = (gLonMC - Longitude(ii, iBlock))/ &
-           (Longitude(ii + 1, iBlock) - Longitude(ii, iBlock))
+    mfac = (CoordJMC - CoordJ_GB(ii, iBlock))/ &
+           (CoordJ_GB(ii + 1, iBlock) - CoordJ_GB(ii, iBlock))
 
-    lfac = (gLatMC - Latitude(jj, iBlock))/ &
-           (Latitude(jj + 1, iBlock) - Latitude(jj, iBlock))
+    lfac = (CoordKMC - CoordK_GB(jj, iBlock))/ &
+           (CoordK_GB(jj + 1, iBlock) - CoordK_GB(jj, iBlock))
 
-    call interpolate_local(HallFieldLine, mfac, lfac, ii, jj, shline)
-    call interpolate_local(PedersenFieldLine, mfac, lfac, ii, jj, spline)
-    call interpolate_local(DivJuFieldLine, mfac, lfac, ii, jj, juline)
-    call interpolate_local(LengthFieldLine, mfac, lfac, ii, jj, length)
+    call interpolate_local(HallFieldLine(:, :, iBlock), mfac, lfac, ii, jj, shline)
+    call interpolate_local(PedersenFieldLine(:, :, iBlock), mfac, lfac, ii, jj, spline)
+    call interpolate_local(DivJuFieldLine(:, :, iBlock), mfac, lfac, ii, jj, juline)
+    call interpolate_local(LengthFieldLine(:, :, iBlock), mfac, lfac, ii, jj, length)
 
-    call interpolate_local(SigmaPP, mfac, lfac, ii, jj, sppline)
-    call interpolate_local(SigmaLL, mfac, lfac, ii, jj, sllline)
-    call interpolate_local(SigmaHH, mfac, lfac, ii, jj, shhline)
-    call interpolate_local(SigmaCC, mfac, lfac, ii, jj, sccline)
+    call interpolate_local(SigmaPP(:, :, iBlock), mfac, lfac, ii, jj, sppline)
+    call interpolate_local(SigmaLL(:, :, iBlock), mfac, lfac, ii, jj, sllline)
+    call interpolate_local(SigmaHH(:, :, iBlock), mfac, lfac, ii, jj, shhline)
+    call interpolate_local(SigmaCC(:, :, iBlock), mfac, lfac, ii, jj, sccline)
 
-    call interpolate_local(KDpm, mfac, lfac, ii, jj, kdpline)
-    call interpolate_local(KDlm, mfac, lfac, ii, jj, kdlline)
+    call interpolate_local(KDpm(:, :, iBlock), mfac, lfac, ii, jj, kdpline)
+    call interpolate_local(KDlm(:, :, iBlock), mfac, lfac, ii, jj, kdlline)
 
-    call interpolate_local(Kpm, mfac, lfac, ii, jj, kpline)
-    call interpolate_local(Klm, mfac, lfac, ii, jj, klline)
+    call interpolate_local(Kpm(:, :, iBlock), mfac, lfac, ii, jj, kpline)
+    call interpolate_local(Klm(:, :, iBlock), mfac, lfac, ii, jj, klline)
 
-    call interpolate_local(b0_be3(:, :, 1, iBlock), mfac, lfac, ii, jj, be3)
+    call interpolate_local(b0_be3(1, :, :, iBlock), mfac, lfac, ii, jj, be3)
 
     if (sppline > 1000.) write(*, *) "sppline : ", &
       mfac, lfac, ii, jj, sppline, &
-      SigmaPP(ii, jj), SigmaPP(ii + 1, jj), SigmaPP(ii, jj + 1), SigmaPP(ii + 1, jj + 1)
+      SigmaPP(ii, jj, iBlock), SigmaPP(ii + 1, jj, iBlock), SigmaPP(ii, jj + 1, iBlock), &
+      SigmaPP(ii + 1, jj + 1, iBlock)
 
   end subroutine find_mag_point
 
@@ -1838,8 +1876,8 @@ contains
     !    if (mltMC > gmlt) return
     !    if (mltMC < gmlt2) return
 
-    if (mlatMC > maxval(MLatitude(0:nLons + 1, 0:nLats + 1, k, iBlock))) return
-    if (mlatMC < minval(MLatitude(0:nLons + 1, 0:nLats + 1, k, iBlock))) return
+    if (mlatMC > maxval(MLatitude(k, 0:nLons + 1, 0:nLats + 1, iBlock))) return
+    if (mlatMC < minval(MLatitude(k, 0:nLons + 1, 0:nLats + 1, iBlock))) return
 
     ii = 0
     do while (ii <= nLons)
@@ -1859,28 +1897,28 @@ contains
 
         if (mltMC >= gmlt .and. &
             mltMC <= gmlt2 .and. &
-            mlatMC >= MLatitude(ii, jj, k, iBlock) .and. &
-            mlatMC <= MLatitude(ii, jj + 1, k, iBlock)) then
+            mlatMC >= MLatitude(k, ii, jj, iBlock) .and. &
+            mlatMC <= MLatitude(k, ii, jj + 1, iBlock)) then
           if (mltMC >= gmlt .and. &
               mltMC < gmlt2 .and. &
-              mlatMC >= MLatitude(ii, jj, k, iBlock) .and. &
-              mlatMC < MLatitude(ii, jj + 1, k, iBlock)) then
+              mlatMC >= MLatitude(k, ii, jj, iBlock) .and. &
+              mlatMC < MLatitude(k, ii, jj + 1, iBlock)) then
             IsFound = .true.
           else
             if (ii == nLons .and. mltMC == gmlt2 .and. &
-                mlatMC >= MLatitude(ii, jj, k, iBlock) .and. &
-                mlatMC < MLatitude(ii, jj + 1, k, iBlock)) &
+                mlatMC >= MLatitude(k, ii, jj, iBlock) .and. &
+                mlatMC < MLatitude(k, ii, jj + 1, iBlock)) &
               IsFound = .true.
 
             if (jj == nLats .and. &
-                mlatMC == MLatitude(ii, jj + 1, k, iBlock) .and. &
+                mlatMC == MLatitude(k, ii, jj + 1, iBlock) .and. &
                 mltMC >= gmlt .and. &
                 mltMC < gmlt2) &
               IsFound = .true.
 
             if (ii == nLons .and. mltMC == gmlt2 .and. &
                 jj == nLats .and. &
-                mlatMC == MLatitude(ii, jj + 1, k, iBlock)) &
+                mlatMC == MLatitude(k, ii, jj + 1, iBlock)) &
               IsFound = .true.
 
           endif
@@ -1892,22 +1930,22 @@ contains
 
           mfac = (mltMC - gmlt)/(gmlt2 - gmlt)
 
-          lfac = (mlatMC - MLatitude(ii, jj, k, iBlock))/ &
-                 (MLatitude(ii, jj + 1, k, iBlock) - &
-                  MLatitude(ii, jj, k, iBlock))
+          lfac = (mlatMC - MLatitude(k, ii, jj, iBlock))/ &
+                 (MLatitude(k, ii, jj + 1, iBlock) - &
+                  MLatitude(k, ii, jj, iBlock))
 
-          call interpolate_local(HallFieldLine, mfac, lfac, ii, jj, shline)
-          call interpolate_local(PedersenFieldLine, mfac, lfac, ii, jj, spline)
-          call interpolate_local(DivJuFieldLine, mfac, lfac, ii, jj, juline)
-          call interpolate_local(LengthFieldLine, mfac, lfac, ii, jj, length)
+          call interpolate_local(HallFieldLine(:, :, iBlock), mfac, lfac, ii, jj, shline)
+          call interpolate_local(PedersenFieldLine(:, :, iBlock), mfac, lfac, ii, jj, spline)
+          call interpolate_local(DivJuFieldLine(:, :, iBlock), mfac, lfac, ii, jj, juline)
+          call interpolate_local(LengthFieldLine(:, :, iBlock), mfac, lfac, ii, jj, length)
 
-          call interpolate_local(SigmaPP, mfac, lfac, ii, jj, sppline)
-          call interpolate_local(SigmaLL, mfac, lfac, ii, jj, sllline)
-          call interpolate_local(SigmaHH, mfac, lfac, ii, jj, shhline)
-          call interpolate_local(SigmaCC, mfac, lfac, ii, jj, sccline)
+          call interpolate_local(SigmaPP(:, :, iBlock), mfac, lfac, ii, jj, sppline)
+          call interpolate_local(SigmaLL(:, :, iBlock), mfac, lfac, ii, jj, sllline)
+          call interpolate_local(SigmaHH(:, :, iBlock), mfac, lfac, ii, jj, shhline)
+          call interpolate_local(SigmaCC(:, :, iBlock), mfac, lfac, ii, jj, sccline)
 
-          call interpolate_local(KDpm, mfac, lfac, ii, jj, kdpline)
-          call interpolate_local(KDlm, mfac, lfac, ii, jj, kdlline)
+          call interpolate_local(KDpm(:, :, iBlock), mfac, lfac, ii, jj, kdpline)
+          call interpolate_local(KDlm(:, :, iBlock), mfac, lfac, ii, jj, kdlline)
 
           shline = shline
           spline = spline
@@ -2023,11 +2061,11 @@ subroutine UA_calc_electrodynamics_1d
 
   implicit none
 
-  integer :: iBlock, k
+  integer :: iBlock, iLon, iLat, iAlt
 
   real :: q2
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: &
     e_density, Vi, Ve, MeVen, MeVei, MiVin, VeOe, ViOi
 
   call report("UA_calc_electrodynamics_1d", 1)
@@ -2036,38 +2074,47 @@ subroutine UA_calc_electrodynamics_1d
   q2 = Element_Charge*Element_Charge
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
 
     call calc_rates(iBlock)
     call calc_collisions(iBlock)
 
     e_density = IDensityS(:, :, :, ie_, iBlock)
 
-    Vi = Collisions(:, :, :, iVIN_)
-    Ve = Collisions(:, :, :, iVEN_) ! + Collisions(:,:,:,iVEI_)
+    Vi = Collisions(:, :, :, iVIN_, iBlock)
+    Ve = Collisions(:, :, :, iVEN_, iBlock) ! + Collisions(:,:,:,iVEI_,iBlock)
 
-    MeVen = Mass_Electron*Collisions(:, :, :, iVEN_)
-    MeVei = Mass_Electron*Collisions(:, :, :, iVEI_)
-    MiVin = MeanIonMass*Collisions(:, :, :, iVIN_)
+    MeVen = Mass_Electron*Collisions(:, :, :, iVEN_, iBlock)
+    MeVei = Mass_Electron*Collisions(:, :, :, iVEI_, iBlock)
+    MiVin = MeanIonMass(:, :, :, iBlock)*Collisions(:, :, :, iVIN_, iBlock)
 
-    VeOe = Ve**2 + e_gyro**2
-    ViOi = Vi**2 + i_gyro**2
+    VeOe = Ve**2 + e_gyro(:, :, :, iBlock)**2
+    ViOi = Vi**2 + i_gyro(:, :, :, iBlock)**2
 
-    Sigma_0 = q2*E_Density*(1.0/MeVen + 1.0/MiVin)
+    Sigma_0(:, :, :, iBlock) = q2*E_Density*(1.0/MeVen + 1.0/MiVin)
 
-    Sigma_Pedersen = ((1.0/MeVen)*(Ve*Ve/VeOe) + &
-                      (1.0/MiVin)*(Vi*Vi/ViOi))*E_Density*q2
+    Sigma_Pedersen(:, :, :, iBlock) = ((1.0/MeVen)*(Ve*Ve/VeOe) + &
+                                       (1.0/MiVin)*(Vi*Vi/ViOi))*E_Density*q2
 
-    Sigma_Hall = ((1.0/MeVen)*(Ve*e_gyro/VeOe) - &
-                  (1.0/MiVin)*(Vi*i_gyro/ViOi))*E_Density*q2
+    Sigma_Hall(:, :, :, iBlock) = &
+      ((1.0/MeVen)*(Ve*e_gyro(:, :, :, iBlock)/VeOe) - &
+       (1.0/MiVin)*(Vi*i_gyro(:, :, :, iBlock)/ViOi))*E_Density*q2
 
     PedersenConductance(:, :, iBlock) = 0.0
     HallConductance(:, :, iBlock) = 0.0
 
-    do k = 1, nAlts
-      PedersenConductance(:, :, iBlock) = PedersenConductance(:, :, iBlock) + &
-                                          Sigma_Pedersen(:, :, k)*dAlt_GB(:, :, k, iBlock)
-      HallConductance(:, :, iBlock) = HallConductance(:, :, iBlock) + &
-                                      Sigma_Hall(:, :, k)*dAlt_GB(:, :, k, iBlock)
+    ! Column sums in the original iAlt = 1, nAlts order (alt innermost)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          PedersenConductance(iLon, iLat, iBlock) = &
+            PedersenConductance(iLon, iLat, iBlock) + &
+            Sigma_Pedersen(iAlt, iLon, iLat, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+          HallConductance(iLon, iLat, iBlock) = &
+            HallConductance(iLon, iLat, iBlock) + &
+            Sigma_Hall(iAlt, iLon, iLat, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
   enddo

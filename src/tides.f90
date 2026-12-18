@@ -106,21 +106,22 @@ subroutine modify_initial_after_tides
   integer :: iBlock, iAlt, iSpecies
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
     do iAlt = -1, 0
 
       ! Eastward Wind:
-      Velocity(:, :, iAlt, 1, iBlock) = TidesEast(:, :, iAlt + 2, iBlock)
+      Velocity(iAlt, :, :, 1, iBlock) = TidesEast(iAlt + 2, :, :, iBlock)
       ! Northward Wind:
-      Velocity(:, :, iAlt, 2, iBlock) = TidesNorth(:, :, iAlt + 2, iBlock)
+      Velocity(iAlt, :, :, 2, iBlock) = TidesNorth(iAlt + 2, :, :, iBlock)
       ! Temperature:
-      Temperature(:, :, iAlt, iBlock) = &
-        Temperature(:, :, iAlt, iBlock) + &
-        TidesTemp(:, :, iAlt + 2, iBlock)/TempUnit(:, :, iAlt)
+      Temperature(iAlt, :, :, iBlock) = &
+        Temperature(iAlt, :, :, iBlock) + &
+        TidesTemp(iAlt + 2, :, :, iBlock)/TempUnit(iAlt, :, :, iBlock)
       ! Species
       do iSpecies = 1, nSpecies
-        NDensityS(:, :, iAlt, iSpecies, iBlock) = &
-          NDensityS(:, :, iAlt, iSpecies, iBlock)* &
-          TidesRhoRat(:, :, iAlt + 2, iBlock)
+        NDensityS(iAlt, :, :, iSpecies, iBlock) = &
+          NDensityS(iAlt, :, :, iSpecies, iBlock)* &
+          TidesRhoRat(iAlt + 2, :, :, iBlock)
       enddo
     enddo
   enddo
@@ -134,6 +135,7 @@ subroutine read_waccm_tides
   use ModInputs
   use ModTides
   use ModConstants, only: pi
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -210,7 +212,7 @@ subroutine read_waccm_tides
       v24s(nLonsWaccm, nLatsWaccm, nAltsWaccm), &
       v12c(nLonsWaccm, nLatsWaccm, nAltsWaccm), &
       v12s(nLonsWaccm, nLatsWaccm, nAltsWaccm), &
-      Alt_Waccm_GitmGrid(-1:nLons + 2, -1:nLats + 2, nAltsWaccm, nBlocks))
+      Alt_Waccm_GitmGrid(nAltsWaccm, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
 
     v24c = 0.0
     v24s = 0.0
@@ -293,31 +295,32 @@ subroutine read_waccm_tides
   endif
 
   do iBlock = 1, nBlocks
-
-    do iLon = -1, nLons + 2
-      lon = mod(longitude(iLon, iBlock) + 2*pi, 2*pi)
-      iLon_Waccm(iLon, iBlock) = 1
-      do iLonW = 2, nLonsWaccm - 1
-        if (lon_waccm(iLonW) <= lon) iLon_Waccm(iLon, iBlock) = iLonW
-      enddo
-      rLon_Waccm(iLon, iBlock) = &
-        (lon - lon_waccm(iLon_Waccm(iLon, iBlock)))/ &
-        (lon_waccm(iLon_Waccm(iLon, iBlock) + 1) - &
-         lon_waccm(iLon_Waccm(iLon, iBlock)))
-    enddo
+    if (Unused_B(iBlock)) cycle
 
     do iLat = -1, nLats + 2
-      lat = Latitude(iLat, iBlock)
-      if (lat > pi) lat = 2*pi - lat
-      if (lat < -pi) lat = -2*pi - lat
-      iLat_Waccm(iLat, iBlock) = 1
-      do iLatW = 2, nLatsWaccm - 1
-        if (lat_waccm(iLatW) <= lat) iLat_Waccm(iLat, iBlock) = iLatW
+      do iLon = -1, nLons + 2
+        lon = mod(Longitude_GB(iLon, iLat, iBlock) + 2*pi, 2*pi)
+        iLon_Waccm(iLon, iLat, iBlock) = 1
+        do iLonW = 2, nLonsWaccm - 1
+          if (lon_waccm(iLonW) <= lon) iLon_Waccm(iLon, iLat, iBlock) = iLonW
+        enddo
+        rLon_Waccm(iLon, iLat, iBlock) = &
+          (lon - lon_waccm(iLon_Waccm(iLon, iLat, iBlock)))/ &
+          (lon_waccm(iLon_Waccm(iLon, iLat, iBlock) + 1) - &
+           lon_waccm(iLon_Waccm(iLon, iLat, iBlock)))
+
+        lat = Latitude_GB(iLon, iLat, iBlock)
+        if (lat > pi) lat = 2*pi - lat
+        if (lat < -pi) lat = -2*pi - lat
+        iLat_Waccm(iLon, iLat, iBlock) = 1
+        do iLatW = 2, nLatsWaccm - 1
+          if (lat_waccm(iLatW) <= lat) iLat_Waccm(iLon, iLat, iBlock) = iLatW
+        enddo
+        rLat_Waccm(iLon, iLat, iBlock) = &
+          (lat - lat_waccm(iLat_Waccm(iLon, iLat, iBlock)))/ &
+          (lat_waccm(iLat_Waccm(iLon, iLat, iBlock) + 1) - &
+           lat_waccm(iLat_Waccm(iLon, iLat, iBlock)))
       enddo
-      rLat_Waccm(iLat, iBlock) = &
-        (lat - lat_waccm(iLat_Waccm(iLat, iBlock)))/ &
-        (lat_waccm(iLat_Waccm(iLat, iBlock) + 1) - &
-         lat_waccm(iLat_Waccm(iLat, iBlock)))
     enddo
 
 ! This is for testing the linear interpolation
@@ -329,15 +332,15 @@ subroutine read_waccm_tides
 !        enddo
 !     enddo
 
-    do iLon = -1, nLons + 2
-      do iLat = -1, nLats + 2
-        i = iLat_Waccm(iLat, iBlock)
-        ri = rLat_Waccm(iLat, iBlock)
-        j = iLon_Waccm(iLon, iBlock)
-        rj = rLon_Waccm(iLon, iBlock)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        i = iLat_Waccm(iLon, iLat, iBlock)
+        ri = rLat_Waccm(iLon, iLat, iBlock)
+        j = iLon_Waccm(iLon, iLat, iBlock)
+        rj = rLon_Waccm(iLon, iLat, iBlock)
         do iAlt = 1, nAltsWaccm
           ! This interpolates and reverses the altitudes.
-          Alt_Waccm_GitmGrid(iLon, iLat, nAltsWaccm - iAlt + 1, iBlock) = &
+          Alt_Waccm_GitmGrid(nAltsWaccm - iAlt + 1, iLon, iLat, iBlock) = &
             (1 - rj)*(1 - ri)*Alt_waccm(j, i, iAlt) + &
             (1 - rj)*(ri)*Alt_waccm(j, i + 1, iAlt) + &
             (rj)*(1 - ri)*Alt_waccm(j + 1, i, iAlt) + &
@@ -346,19 +349,19 @@ subroutine read_waccm_tides
       enddo
     enddo
 
-    do iLon = -1, nLons + 2
-      do iLat = -1, nLats + 2
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
         do iAlt = -1, 0
-          a = Altitude_gb(iLon, iLat, iAlt, iBlock)
+          a = Altitude_gb(iAlt, iLon, iLat, iBlock)
           do iAltW = 2, nAltsWaccm - 1
-            if (Alt_Waccm_GitmGrid(iLon, iLat, iAltW, iBlock) <= a) &
-              iAlt_Waccm(iLon, iLat, iAlt + 2, iBlock) = iAltW
+            if (Alt_Waccm_GitmGrid(iAltW, iLon, iLat, iBlock) <= a) &
+              iAlt_Waccm(iAlt + 2, iLon, iLat, iBlock) = iAltW
           enddo
-          i = iAlt_Waccm(iLon, iLat, iAlt + 2, iBlock)
-          rAlt_Waccm(iLon, iLat, iAlt + 2, iBlock) = &
-            (a - Alt_waccm_GitmGrid(iLon, iLat, i, iBlock))/ &
-            (Alt_waccm_GitmGrid(iLon, iLat, i + 1, iBlock) - &
-             Alt_waccm_GitmGrid(iLon, iLat, i, iBlock))
+          i = iAlt_Waccm(iAlt + 2, iLon, iLat, iBlock)
+          rAlt_Waccm(iAlt + 2, iLon, iLat, iBlock) = &
+            (a - Alt_waccm_GitmGrid(i, iLon, iLat, iBlock))/ &
+            (Alt_waccm_GitmGrid(i + 1, iLon, iLat, iBlock) - &
+             Alt_waccm_GitmGrid(i, iLon, iLat, iBlock))
         enddo
       enddo
     enddo
@@ -427,17 +430,18 @@ subroutine update_waccm_tides
                 omegaa2_waccm*cos(ut2 - omegap2_waccm)
 
   do iBlock = 1, nBlocks
-    do iLon = -1, nLons + 2
-      i = iLon_Waccm(iLon, iBlock)
-      ri = rLon_Waccm(iLon, iBlock)
-      do iLat = -1, nLats + 2
-        j = iLat_Waccm(iLat, iBlock)
-        rj = rLat_Waccm(iLat, iBlock)
+    if (Unused_B(iBlock)) cycle
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        j = iLat_Waccm(iLon, iLat, iBlock)
+        rj = rLat_Waccm(iLon, iLat, iBlock)
+        i = iLon_Waccm(iLon, iLat, iBlock)
+        ri = rLon_Waccm(iLon, iLat, iBlock)
         do iAlt = -1, 0
-          k = iAlt_Waccm(iLon, iLat, iAlt + 2, iBlock)
-          rk = rAlt_Waccm(iLon, iLat, iAlt + 2, iBlock)
+          k = iAlt_Waccm(iAlt + 2, iLon, iLat, iBlock)
+          rk = rAlt_Waccm(iAlt + 2, iLon, iLat, iBlock)
 
-          TidesTemp(iLon, iLat, iAlt + 2, iBlock) = &
+          TidesTemp(iAlt + 2, iLon, iLat, iBlock) = &
             (1 - ri)*(1 - rj)*(1 - rk)*t_waccm(i, j, k) + &
             (ri)*(1 - rj)*(1 - rk)*t_waccm(i + 1, j, k) + &
             (1 - ri)*(rj)*(1 - rk)*t_waccm(i, j + 1, k) + &
@@ -447,7 +451,7 @@ subroutine update_waccm_tides
             (1 - ri)*(rj)*(rk)*t_waccm(i, j + 1, k + 1) + &
             (ri)*(rj)*(rk)*t_waccm(i + 1, j + 1, k + 1)
 
-          TidesEast(iLon, iLat, iAlt + 2, iBlock) = &
+          TidesEast(iAlt + 2, iLon, iLat, iBlock) = &
             (1 - ri)*(1 - rj)*(1 - rk)*u_waccm(i, j, k) + &
             (ri)*(1 - rj)*(1 - rk)*u_waccm(i + 1, j, k) + &
             (1 - ri)*(rj)*(1 - rk)*u_waccm(i, j + 1, k) + &
@@ -457,7 +461,7 @@ subroutine update_waccm_tides
             (1 - ri)*(rj)*(rk)*u_waccm(i, j + 1, k + 1) + &
             (ri)*(rj)*(rk)*u_waccm(i + 1, j + 1, k + 1)
 
-          TidesNorth(iLon, iLat, iAlt + 2, iBlock) = &
+          TidesNorth(iAlt + 2, iLon, iLat, iBlock) = &
             (1 - ri)*(1 - rj)*(1 - rk)*v_waccm(i, j, k) + &
             (ri)*(1 - rj)*(1 - rk)*v_waccm(i + 1, j, k) + &
             (1 - ri)*(rj)*(1 - rk)*v_waccm(i, j + 1, k) + &
@@ -467,7 +471,7 @@ subroutine update_waccm_tides
             (1 - ri)*(rj)*(rk)*v_waccm(i, j + 1, k + 1) + &
             (ri)*(rj)*(rk)*v_waccm(i + 1, j + 1, k + 1)
 
-          TidesOmega(iLon, iLat, iAlt + 2, iBlock) = &
+          TidesOmega(iAlt + 2, iLon, iLat, iBlock) = &
             (1 - ri)*(1 - rj)*(1 - rk)*omega_waccm(i, j, k) + &
             (ri)*(1 - rj)*(1 - rk)*omega_waccm(i + 1, j, k) + &
             (1 - ri)*(rj)*(1 - rk)*omega_waccm(i, j + 1, k) + &
@@ -490,7 +494,6 @@ end subroutine update_waccm_tides
 
 subroutine init_file_tides
 
-  use ModGITM, only: Longitude, Altitude_GB, Latitude
   use ModTime
   use ModTides
   use ModInputs
@@ -499,9 +502,8 @@ subroutine init_file_tides
   implicit none
 
   character(len=nGitmVarCharLength), allocatable :: vars(:)
-  real, allocatable :: lonsBCs(:), latsBCs(:), altsBCs(:)
-  integer :: nPoints, iPoint, nVars, iVar
-  integer :: iError, iBlock, iLon, iLat, iAlt
+  integer :: nVars, iVar
+  integer :: iError
 
   iError = 0
 
@@ -553,25 +555,60 @@ subroutine init_file_tides
   if (iVn_ < 0) call report(' -> Vn not found in tide file!', 0)
   if (iVe_ < 0) call report(' -> Ve not found in tide file!', 0)
 
+  deallocate(vars)
+
+  call set_file_tides_grid
+
+end subroutine init_file_tides
+
+!-----------------------------------------------------------------------
+! The points of the used blocks where the tide files are interpolated
+! (also after AMR changed the blocks)
+!-----------------------------------------------------------------------
+
+subroutine set_file_tides_grid
+
+  use ModGITM, only: Altitude_GB, nBlocks
+  use ModTime
+  use ModTides
+  use ModInputs
+  use ModReadGITM3d
+  use ModSizeGitm, only: Unused_B
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
+
+  implicit none
+
+  real, allocatable :: lonsBCs(:), latsBCs(:), altsBCs(:)
+  integer :: nPoints, iPoint, nVars
+  integer :: iError, iBlock, iLon, iLat, iAlt
+  !--------------------------------------------------------------------------
+  iError = 0
+  call GitmGetnVars(nVars)
+
   ! Need to calculate the number of boundary points.
 
-  nPoints = (2)*(nLats + 4)*(nLons + 4)
+  nPoints = (2)*(nLats + 4)*(nLons + 4)*nBlocks
   call GitmSetnPointsToGet(nPoints)
 
+  if (allocated(GitmFileData)) deallocate(GitmFileData)
   allocate(GitmFileData(nPoints, nVars))
   allocate(lonsBCs(nPoints))
   allocate(latsBCs(nPoints))
   allocate(altsBCs(nPoints))
 
+  ! Point list: block by block, each block in the original (alt, lat, lon)
+  ! enumeration order; update_file_tides consumes it in the same order.
   iPoint = 1
-  iBlock = 1
-  do iAlt = -1, 0
-    do iLat = -1, nLats + 2
-      do iLon = -1, nLons + 2
-        lonsBCs(iPoint) = longitude(iLon, iBlock)
-        latsBCs(iPoint) = latitude(iLat, iBlock)
-        altsBCs(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
-        iPoint = iPoint + 1
+  do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    do iAlt = -1, 0
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
+          lonsBCs(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+          latsBCs(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+          altsBCs(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
+          iPoint = iPoint + 1
+        enddo
       enddo
     enddo
   enddo
@@ -591,10 +628,32 @@ subroutine init_file_tides
     call stop_gitm('Must Stop!')
   endif
 
-  deallocate(vars, lonsBCs, latsBCs, altsBCs)
+  deallocate(lonsBCs, latsBCs, altsBCs)
   !call GitmShutDown
 
-end subroutine init_file_tides
+end subroutine set_file_tides_grid
+
+!-----------------------------------------------------------------------
+! After AMR changed the blocks: the interpolation of the tides to the new
+! blocks (MSIS tides need nothing: MSIS is evaluated at every cell)
+!-----------------------------------------------------------------------
+
+subroutine tides_after_regrid
+
+  use ModInputs, only: UseHmeTides, UseFileTides
+
+  implicit none
+  !--------------------------------------------------------------------------
+  if (UseHmeTides) then
+    call set_hme_lat_index
+    call update_hme_tides
+  endif
+  if (UseFileTides) then
+    call set_file_tides_grid
+    call update_file_tides
+  endif
+
+end subroutine tides_after_regrid
 
 !-----------------------------------------------------------------------
 ! Update the files, then put the values in the right place
@@ -602,9 +661,11 @@ end subroutine init_file_tides
 
 subroutine update_file_tides
 
+  use ModGITM, only: nBlocks
   use ModTime
   use ModTides
   use ModReadGITM3d
+  use ModSizeGitm, only: Unused_B
 
   implicit none
 
@@ -622,20 +683,22 @@ subroutine update_file_tides
   endif
 
   iPoint = 1
-  iBlock = 1
-  do iAlt = -1, 0
-    do iLat = -1, nLats + 2
-      do iLon = -1, nLons + 2
-        TidesEast(iLon, iLat, iAlt + 2, iBlock) = &
-          GitmFileData(iPoint, iVe_)
-        TidesNorth(iLon, iLat, iAlt + 2, iBlock) = &
-          GitmFileData(iPoint, iVn_)
-        TidesTemp(iLon, iLat, iAlt + 2, iBlock) = &
-          GitmFileData(iPoint, iTn_)
-        ! turn this into a multiplicative ratio, so 1 + r
-        TidesRhoRat(iLon, iLat, iAlt + 2, iBlock) = 1.0 + &
-                                                    GitmFileData(iPoint, iRho_)
-        iPoint = iPoint + 1
+  do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    do iAlt = -1, 0
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
+          TidesEast(iAlt + 2, iLon, iLat, iBlock) = &
+            GitmFileData(iPoint, iVe_)
+          TidesNorth(iAlt + 2, iLon, iLat, iBlock) = &
+            GitmFileData(iPoint, iVn_)
+          TidesTemp(iAlt + 2, iLon, iLat, iBlock) = &
+            GitmFileData(iPoint, iTn_)
+          ! turn this into a multiplicative ratio, so 1 + r
+          TidesRhoRat(iAlt + 2, iLon, iLat, iBlock) = 1.0 + &
+                                                      GitmFileData(iPoint, iRho_)
+          iPoint = iPoint + 1
+        enddo
       enddo
     enddo
   enddo
@@ -649,13 +712,15 @@ end subroutine update_file_tides
 subroutine init_hme
 
   use ModHmeModel
-  use ModGITM, only: Longitude, Altitude_GB, Latitude
+  use ModGITM, only: Altitude_GB, nBlocks, AltitudeColumn_G
+  use ModSizeGitm, only: Unused_B
+  use ModGitmGeometry, only: Longitude_GB
 
   implicit none
 
   character(len=iCharLenFile_) :: NameOfInputFile
 
-  integer :: iAlt, iLat, iLatH
+  integer :: iAlt, iLat, iLatH, iBlock
   real :: galt, glat, tLat
 
   real, dimension(nLatsHme) :: u_a, u_p, v_a, v_p, &
@@ -663,7 +728,13 @@ subroutine init_hme
 
   character(len=iCharLenFile_) :: hmeFile
 
-  call set_hme_longitudes(Longitude(:, 1))
+  if (.not. allocated(iLat_Hme)) &
+    allocate(iLat_Hme(-1:nLats + 2, nBlocksMax), rLat_Hme(-1:nLats + 2, nBlocksMax))
+  iLat_Hme = 1
+  rLat_Hme = 0.0
+
+  ! HME is evaluated on the longitudes of a grid row (rlonlat only)
+  call set_hme_longitudes(Longitude_GB(:, 1, 1))
 
   ! NameOfInputFile = 'UA/DataIn/Hme/tidi_hme_arr_DW1.txt'
   NameOfInputFile = 'UA/DataIn/Hme/tidi_hme_arr.txt'
@@ -681,7 +752,7 @@ subroutine init_hme
   ! first two altitudes, assuming a uniform grid in lat/lon:
 
   do iAlt = -1, 0
-    galt = Altitude_GB(1, 1, iAlt, 1)/1000.0
+    galt = AltitudeColumn_G(iAlt)/1000.0
 
     if (galt < hmeAlts(1)) then
       write(*, *) "Well, shoot.  One of the GITM Alts is below HME!!!"
@@ -699,7 +770,7 @@ subroutine init_hme
     endif
     rAlt_Hme(iAlt) = &
       (gAlt - hmeAlts(iAlt_Hme(iAlt)))/ &
-      (hmeAlts(iAlt_Hme(iAlt + 1)) - hmeAlts(iAlt_Hme(iAlt)))
+      (hmeAlts(iAlt_Hme(iAlt) + 1) - hmeAlts(iAlt_Hme(iAlt)))
 
   enddo
 
@@ -712,31 +783,54 @@ subroutine init_hme
                      u_a, u_p, v_a, v_p, geopt_a, geopt_p, &
                      temp_a, temp_p, dr_rho_a, dr_rho_p)
 
-  do iLat = -1, nLats + 2
-
-    glat = Latitude(iLat, 1)*180.0/pi
-
-    if (glat > 90) glat = 180 - glat
-    if (glat < -90) glat = -180 - glat
-
-    if (glat < hmeLats(1)) then
-      iLat_Hme(iLat) = 1
-      rLat_Hme(iLat) = 0.0
-    elseif (glat >= hmeLats(nLatsHme)) then
-      iLat_Hme(iLat) = nLatsHme - 1
-      rLat_Hme(iLat) = 1.0
-    else
-      do iLatH = 1, nLatsHme - 1
-        if (hmeLats(iLatH) <= glat) iLat_Hme(iLat) = iLatH
-      enddo
-      rLat_Hme(iLat) = &
-        (glat - hmeLats(iLat_Hme(iLat)))/ &
-        (hmeLats(iLat_Hme(iLat) + 1) - hmeLats(iLat_Hme(iLat)))
-    endif
-
-  enddo
+  call set_hme_lat_index
 
 end subroutine init_hme
+
+!-----------------------------------------------------------------------
+! The HME latitude interpolation of every used block (also after AMR)
+!-----------------------------------------------------------------------
+
+subroutine set_hme_lat_index
+
+  use ModHmeModel
+  use ModGITM, only: nBlocks
+  use ModSizeGitm, only: Unused_B
+  use ModGitmGeometry, only: Latitude_GB
+
+  implicit none
+
+  integer :: iLat, iLatH, iBlock
+  real :: glat
+  !--------------------------------------------------------------------------
+  do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    do iLat = -1, nLats + 2
+
+      glat = Latitude_GB(1, iLat, iBlock)*180.0/pi
+
+      if (glat > 90) glat = 180 - glat
+      if (glat < -90) glat = -180 - glat
+
+      if (glat < hmeLats(1)) then
+        iLat_Hme(iLat, iBlock) = 1
+        rLat_Hme(iLat, iBlock) = 0.0
+      elseif (glat >= hmeLats(nLatsHme)) then
+        iLat_Hme(iLat, iBlock) = nLatsHme - 1
+        rLat_Hme(iLat, iBlock) = 1.0
+      else
+        do iLatH = 1, nLatsHme - 1
+          if (hmeLats(iLatH) <= glat) iLat_Hme(iLat, iBlock) = iLatH
+        enddo
+        rLat_Hme(iLat, iBlock) = &
+          (glat - hmeLats(iLat_Hme(iLat, iBlock)))/ &
+          (hmeLats(iLat_Hme(iLat, iBlock) + 1) - hmeLats(iLat_Hme(iLat, iBlock)))
+      endif
+
+    enddo
+  enddo
+
+end subroutine set_hme_lat_index
 
 ! flow:
 ! calc_1tide
@@ -751,7 +845,9 @@ subroutine update_hme_tides
   use ModHmeModel
   use ModTime, only: utime, iJulianDay, iTimeArray
   use ModTides
-  use ModGITM, only: iProc
+  use ModGITM, only: iProc, nBlocks
+  use ModSizeGitm, only: Unused_B
+  use ModGitmGeometry, only: Longitude_GB
 
   implicit none
 
@@ -761,6 +857,11 @@ subroutine update_hme_tides
 
   integer :: iLon, iLat, iAlt, j, k, iBlock
   real :: rj, rk
+
+  ! The day whose coefficient files this processor has read (a processor
+  ! may have had no blocks when the day changed, or get its first blocks
+  ! from AMR)
+  integer, save :: iDayRead = -1
 
   if (iJulianDay > iDay) then
     iDay = iJulianDay
@@ -772,47 +873,57 @@ subroutine update_hme_tides
 
   ut = utime/3600.0
 
-  lp_day = daysTidi == iday
-  if (count(lp_day) == 1) then   ! no intepolation needed
-    call calc_1tide_iday()
-  else if (iday > 361) then
-    stop 'Day larger than 361, stop'
-  else                           ! two days are found for interpolation
-    tmp1 = pack(daysTidi, daysTidi < iday)
-    tmp2 = pack(daysTidi, daysTidi > iday)
-    call calc_1tide(tmp1(size(tmp1)), tmp2(1))
-  endif
+  ! The HME fields are evaluated on the GITM longitudes of one block
+  ! (set_hme_longitudes), so evaluate them block by block. Coefficient files
+  ! are read once per day (for the first used block); the other blocks reuse
+  ! the stored values.
+  do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    call set_hme_longitudes(Longitude_GB(:, 1, iBlock))
+    ReadFiles = iDayRead /= iDay
+    iDayRead = iDay
+    lp_day = daysTidi == iday
+    if (count(lp_day) == 1) then   ! no intepolation needed
+      call calc_1tide_iday()
+    else if (iday > 361) then
+      stop 'Day larger than 361, stop'
+    else                           ! two days are found for interpolation
+      tmp1 = pack(daysTidi, daysTidi < iday)
+      tmp2 = pack(daysTidi, daysTidi > iday)
+      call calc_1tide(tmp1(size(tmp1)), tmp2(1))
+    endif
 
-  iBlock = 1
-  do iLon = -1, nLons + 2
-    ! The longitudes are directly on the GITM longitude grid! Yeah!
     do iLat = -1, nLats + 2
-      j = iLat_Hme(iLat)
-      rj = rLat_Hme(iLat)
-      do iAlt = -1, 0
-        k = iAlt_Hme(iAlt)
-        rk = rAlt_Hme(iAlt)
-        TidesEast(iLon, iLat, iAlt + 2, iBlock) = &
-          (1 - rj)*(1 - rk)*u_3d(iLon, j, k) + &
-          (rj)*(1 - rk)*u_3d(iLon, j + 1, k) + &
-          (1 - rj)*(rk)*u_3d(iLon, j, k + 1) + &
-          (rj)*(rk)*u_3d(iLon, j + 1, k + 1)
-        TidesNorth(iLon, iLat, iAlt + 2, iBlock) = &
-          (1 - rj)*(1 - rk)*v_3d(iLon, j, k) + &
-          (rj)*(1 - rk)*v_3d(iLon, j + 1, k) + &
-          (1 - rj)*(rk)*v_3d(iLon, j, k + 1) + &
-          (rj)*(rk)*v_3d(iLon, j + 1, k + 1)
-        TidesTemp(iLon, iLat, iAlt + 2, iBlock) = &
-          (1 - rj)*(1 - rk)*temp_3d(iLon, j, k) + &
-          (rj)*(1 - rk)*temp_3d(iLon, j + 1, k) + &
-          (1 - rj)*(rk)*temp_3d(iLon, j, k + 1) + &
-          (rj)*(rk)*temp_3d(iLon, j + 1, k + 1)
-        ! turn this into a multiplicative ratio, so 1 + r
-        TidesRhoRat(iLon, iLat, iAlt + 2, iBlock) = 1.0 + &
-                                                    (1 - rj)*(1 - rk)*dr_rho_3d(iLon, j, k) + &
-                                                    (rj)*(1 - rk)*dr_rho_3d(iLon, j + 1, k) + &
-                                                    (1 - rj)*(rk)*dr_rho_3d(iLon, j, k + 1) + &
-                                                    (rj)*(rk)*dr_rho_3d(iLon, j + 1, k + 1)
+      j = iLat_Hme(iLat, iBlock)
+      rj = rLat_Hme(iLat, iBlock)
+      ! The HME fields are on the GITM longitudes -1:nLons+2 of the block,
+      ! stored at 1:nLons+4 (set_hme_longitudes)
+      do iLon = -1, nLons + 2
+        do iAlt = -1, 0
+          k = iAlt_Hme(iAlt)
+          rk = rAlt_Hme(iAlt)
+          TidesEast(iAlt + 2, iLon, iLat, iBlock) = &
+            (1 - rj)*(1 - rk)*u_3d(iLon + 2, j, k) + &
+            (rj)*(1 - rk)*u_3d(iLon + 2, j + 1, k) + &
+            (1 - rj)*(rk)*u_3d(iLon + 2, j, k + 1) + &
+            (rj)*(rk)*u_3d(iLon + 2, j + 1, k + 1)
+          TidesNorth(iAlt + 2, iLon, iLat, iBlock) = &
+            (1 - rj)*(1 - rk)*v_3d(iLon + 2, j, k) + &
+            (rj)*(1 - rk)*v_3d(iLon + 2, j + 1, k) + &
+            (1 - rj)*(rk)*v_3d(iLon + 2, j, k + 1) + &
+            (rj)*(rk)*v_3d(iLon + 2, j + 1, k + 1)
+          TidesTemp(iAlt + 2, iLon, iLat, iBlock) = &
+            (1 - rj)*(1 - rk)*temp_3d(iLon + 2, j, k) + &
+            (rj)*(1 - rk)*temp_3d(iLon + 2, j + 1, k) + &
+            (1 - rj)*(rk)*temp_3d(iLon + 2, j, k + 1) + &
+            (rj)*(rk)*temp_3d(iLon + 2, j + 1, k + 1)
+          ! turn this into a multiplicative ratio, so 1 + r
+          TidesRhoRat(iAlt + 2, iLon, iLat, iBlock) = 1.0 + &
+                                                      (1 - rj)*(1 - rk)*dr_rho_3d(iLon + 2, j, k) + &
+                                                      (rj)*(1 - rk)*dr_rho_3d(iLon + 2, j + 1, k) + &
+                                                      (1 - rj)*(rk)*dr_rho_3d(iLon + 2, j, k + 1) + &
+                                                      (rj)*(rk)*dr_rho_3d(iLon + 2, j + 1, k + 1)
+        enddo
       enddo
     enddo
   enddo
@@ -930,6 +1041,7 @@ subroutine update_tides
   use ModTime, only: iTimeArray
   use ModInputs, only: iDebugLevel
   use ModTides
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -945,32 +1057,33 @@ subroutine update_tides
   iFac2 = mod(iTimeArray(4) + 1, 24) + 1  ! this will go from 2-25 -> 2-24 back to 1
 
   do iBlock = 1, nBlocks
-    do iAlt = 1, 2
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
+    if (Unused_B(iBlock)) cycle
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, 2
 
-          iLonGSWM = floor(Longitude(iLon, iBlock)/dLonGSWM)
+          iLonGSWM = floor(Longitude_GB(iLon, iLat, iBlock)/dLonGSWM)
           iLonGSWM = mod(iLonGSWM + iLonHalf + nLonsGSWM, nLonsGswm) + 1
-          iLatGSWM = floor((Latitude(iLat, iBlock) + Pi/2)/dLatGswm) + 1
+          iLatGSWM = floor((Latitude_GB(iLon, iLat, iBlock) + Pi/2)/dLatGswm) + 1
 
           iLatGSWM = max(1, iLatGSWM)
           iLatGSWM = min(nLatsGSWM, iLatGSWM)
 
           if (iDebugLevel > 5) then
             write(*, *) "iLon, iLat : ", iLonGSWM, iLatGSWM
-            write(*, *) "lat/lon : ", Latitude(iLat, iBlock)*180/pi, &
-              Longitude(iLon, iBlock)*180/pi
+            write(*, *) "lat/lon : ", Latitude_GB(iLon, iLat, iBlock)*180/pi, &
+              Longitude_GB(iLon, iLat, iBlock)*180/pi
             write(*, *) "gswm lat/lon : ", &
               lat_gswm(iLatGSWM)*180/pi, lon_gswm(iLonGSWM)*180/pi
           endif
 
-          TidesTemp(iLon, iLat, iAlt, iBlock) = &
+          TidesTemp(iAlt, iLon, iLat, iBlock) = &
             (1 - rfac)*t_gswm(iLonGSWM, iLatGSWM, 1, iFac1) + &
             (rfac)*t_gswm(iLonGSWM, iLatGSWM, 1, iFac2)
-          TidesEast(iLon, iLat, iAlt, iBlock) = &
+          TidesEast(iAlt, iLon, iLat, iBlock) = &
             (1 - rfac)*u_gswm(iLonGSWM, iLatGSWM, 1, iFac1) + &
             (rfac)*u_gswm(iLonGSWM, iLatGSWM, 1, iFac2)
-          TidesNorth(iLon, iLat, iAlt, iBlock) = &
+          TidesNorth(iAlt, iLon, iLat, iBlock) = &
             (1 - rfac)*v_gswm(iLonGSWM, iLatGSWM, 1, iFac1) + &
             (rfac)*v_gswm(iLonGSWM, iLatGSWM, 1, iFac2)
 

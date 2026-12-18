@@ -7,6 +7,7 @@ subroutine calc_ion_v(iBlock)
   use ModInputs
   use ModConstants
 
+  use ModGitmHorizOps, only: UAM_Gradient_GC
   implicit none
 
   integer, intent(in) :: iBlock
@@ -14,18 +15,18 @@ subroutine calc_ion_v(iBlock)
   integer :: imax, jmax, kmax, iError, iDir
   real    :: maxi, TanLat
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: &
     B02, ForceDotB, Nie, RhoNu, IRho, &
     VIParallel, gDotB, gpDotB, UDotB, &
     LocalGravity
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3) :: &
     Force, BLocal, &
     ForceCrossB, ForcePerp, &
     LocalPressureGradient, &
     LocalNeutralWinds, IVelGradient
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2):: Pressure_G, nu_in
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2):: Pressure_G, nu_in
 
   !---------------------------------------------------------------------------
 
@@ -72,13 +73,11 @@ subroutine calc_ion_v(iBlock)
   Force = 0.0
 
   ! Calc ion mass density:
-  IRho = IDensityS(:, :, :, ie_, iBlock)*MeanIonMass(:, :, :)
+  IRho = IDensityS(:, :, :, ie_, iBlock)*MeanIonMass(:, :, :, iBlock)
 
   ! Add gravity to the forces in each component:
-  do iAlt = -1, nAlts + 2
-    Force(:, :, iAlt, iUp_) = Force(:, :, iAlt, iUp_) + &
-                              IRho(:, :, iAlt)*LocalGravity(:, :, iAlt)
-  enddo
+  Force(:, :, :, iUp_) = Force(:, :, :, iUp_) + &
+                         IRho(:, :, :)*LocalGravity(:, :, :)
 
   ! calculate charge density:
   Nie = IDensityS(:, :, :, ie_, iBlock)*Element_Charge
@@ -90,7 +89,7 @@ subroutine calc_ion_v(iBlock)
   if (UseExB) then
     do iDir = 1, 3
       Force(:, :, :, iDir) = Force(:, :, :, iDir) + &
-                             Nie*EField(:, :, :, iDir)
+                             Nie*EField(:, :, :, iDir, iBlock)
     enddo
   endif
 
@@ -101,7 +100,7 @@ subroutine calc_ion_v(iBlock)
     do iSpecies = 1, nSpecies
       RhoNu = RhoNu + &
               IDensityS(:, :, :, iIon, iBlock)*MassI(iIon)* &
-              IonCollisions(:, :, :, iIon, iSpecies)
+              IonCollisions(:, :, :, iIon, iSpecies, iBlock)
     enddo
   enddo
   nu_in = RhoNu/iRho
@@ -162,11 +161,11 @@ subroutine calc_ion_v(iBlock)
     gpDotB = sum(LocalPressureGradient(:, :, :, :)* &
                  BLocal, dim=4)/B0(:, :, :, iMag_, iBlock)
     ! Gravity (why a loop?):
-    do iLon = -1, nLons + 2
-      do iLat = -1, nLats + 2
-        gDotB(iLon, iLat, :) = LocalGravity(iLon, iLat, :) &
-                               *BLocal(iLon, iLat, :, iUp_) &
-                               /B0(iLon, iLat, :, iMag_, iBlock)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        gDotB(:, iLon, iLat) = LocalGravity(:, iLon, iLat) &
+                               *BLocal(:, iLon, iLat, iUp_) &
+                               /B0(:, iLon, iLat, iMag_, iBlock)
       enddo
     enddo
 
@@ -215,10 +214,10 @@ subroutine calc_ion_v(iBlock)
 
       ! Set an upper boundary condition on the parallel velocity,
       ! since it is used in the continuity equation:
-      IVelocityPar(:, :, nAlts + 1, iDir, iBlock) = &
-        IVelocityPar(:, :, nAlts, iDir, iBlock)
-      IVelocityPar(:, :, nAlts + 2, iDir, iBlock) = &
-        IVelocityPar(:, :, nAlts, iDir, iBlock)
+      IVelocityPar(nAlts + 1, :, :, iDir, iBlock) = &
+        IVelocityPar(nAlts, :, :, iDir, iBlock)
+      IVelocityPar(nAlts + 2, :, :, iDir, iBlock) = &
+        IVelocityPar(nAlts, :, :, iDir, iBlock)
 
       ! Set the full ion velocity for advection:
       IVelocity(:, :, :, iDir, iBlock) = &

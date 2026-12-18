@@ -414,7 +414,9 @@ subroutine advance_vertical_1stage( &
   real, intent(inout) :: NewLogINS(-1:nAlts + 2, nIons)
   real, intent(inout) :: NewVel_GD(-1:nAlts + 2, 3)
   real, intent(inout) :: NewTemp(-1:nAlts + 2)
-  real, intent(out) :: NewVertVel(-1:nAlts + 2, nSpecies)
+  ! Only 1:nAlts is set here; the callers keep the ghost cells
+  ! (intent(inout); develop had intent(out), leaving them undefined)
+  real, intent(inout) :: NewVertVel(-1:nAlts + 2, nSpecies)
   real :: NS(-1:nAlts + 2, nSpecies)
   real :: NS_small(1:nAlts, nSpecies)
   real :: Rho(-1:nAlts + 2)

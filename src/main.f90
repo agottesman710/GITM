@@ -18,6 +18,7 @@ program GITM
   use ModTime
   use ModGITM
   use ModMpi
+  use ModGitmAmr, only: do_amr_now, gitm_amr
   use ModRCMR
   use ModSatellites, only: SatCurrentDat, SatAltDat, nRCMRSat
   use ModEUV, only: sza
@@ -43,7 +44,7 @@ program GITM
 
   call initialize_gitm(CurrentTime)
 
-  call write_output
+  call write_output(.false.)
 
   call report("Starting Main Time Loop", 0)
 
@@ -77,7 +78,10 @@ program GITM
 
     iStep = iStep + 1
 
-    call write_output
+    call write_output(.false.)
+
+    ! Adapt the grid (#DOAMR)
+    if (do_amr_now()) call gitm_amr
   enddo
 
   ! ------------------------------------------------------------------------

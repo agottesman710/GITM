@@ -9,6 +9,8 @@ subroutine calc_physics(iBlock)
   use ModEUV
   use ModPlanet
   use ModInputs
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB, CosLatitude_GB, &
+                             iMinK_, iMaxK_, has_pole
   implicit none
 
   integer, external :: jday
@@ -113,8 +115,8 @@ subroutine calc_physics(iBlock)
   ! Updated to work at all Planets
   ! We need the equivalent number of "hours" per planet rotation,
   ! assuming that there are 24.0 LT hours per planet day
-  LocalTime = mod((UTime/(RotationPeriodInput/24.0) + &
-                   Longitude(:, iBlock)*24.0/TwoPi), 24.0)
+  LocalTime(:, :, iBlock) = mod((UTime/(RotationPeriodInput/24.0) + &
+                                Longitude_GB(:, :, iBlock)*24.0/TwoPi), 24.0)
 
   if (IsEarth) then
     ! This is an apex routine but doesn't need apex=T
@@ -126,62 +128,65 @@ subroutine calc_physics(iBlock)
                       SubsolarLongitude, SubsolarLatitude)
   endif
 
-  do iAlt = -1, nAlts + 2
+  !
+  ! Compute Magnetic Local Time
+  !
+  ! Stage A: the former alt-outer loop is re-nested (alt innermost /
+  ! whole-column statements); every statement acts on one altitude at a
+  ! time, so the result is identical.
 
-    !
-    ! Compute Magnetic Local Time
-    !
-
-    if (IsEarth) then
-      ! we have subsolar & magnetic pole location, apex only uses these for MLT
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
+  if (IsEarth) then
+    ! we have subsolar & magnetic pole location, apex only uses these for MLT
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = -1, nAlts + 2
           call magloctm( &
-            MLongitude(iLon, iLat, iAlt, iBlock), &
+            MLongitude(iAlt, iLon, iLat, iBlock), &
             SubsolarLatitude, &
             SubsolarLongitude, &
             MagneticPoleColat, &
             MagneticPoleLon, &
-            MLT(iLon, iLat, iAlt))
-          if (mlt(iLon, iLat, iAlt) < 0) &
-            mlt(iLon, iLat, iAlt) = mlt(iLon, iLat, iAlt) + 24.0
+            MLT(iAlt, iLon, iLat, iBlock))
+          if (mlt(iAlt, iLon, iLat, iBlock) < 0) &
+            mlt(iAlt, iLon, iLat, iBlock) = mlt(iAlt, iLon, iLat, iBlock) + 24.0
         enddo
       enddo
-    else
+    enddo
+  else
 
-      do iLat = -1, nLats + 2
-        MLT(:, iLat, iAlt) = LocalTime
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        MLT(:, iLon, iLat, iBlock) = LocalTime(iLon, iLat, iBlock)
       enddo
+    enddo
 
-      ! Since we go over the pole,
-      !we have to move the points to the proper location:
+    ! Since we go over the pole,
+    !we have to move the points to the proper location:
 
-      if (Latitude(0, iBlock) < -pi/2.0) then
-        MLT(:, -1, iAlt) = MLT(:, 2, iAlt) + 12.0
-        MLT(:, 0, iAlt) = MLT(:, 1, iAlt) + 12.0
-      endif
-
-      if (Latitude(0, iBlock) > pi/2.0) then
-        MLT(:, nLats + 1, iAlt) = MLT(:, nLats, iAlt) + 12.0
-        MLT(:, nLats + 2, iAlt) = MLT(:, nLats - 1, iAlt) + 12.0
-      endif
-
+    if (has_pole(iBlock, iMinK_)) then
+      MLT(:, :, -1, iBlock) = MLT(:, :, 2, iBlock) + 12.0
+      MLT(:, :, 0, iBlock) = MLT(:, :, 1, iBlock) + 12.0
     endif
 
-  enddo
+    if (has_pole(iBlock, iMaxK_)) then
+      MLT(:, :, nLats + 1, iBlock) = MLT(:, :, nLats, iBlock) + 12.0
+      MLT(:, :, nLats + 2, iBlock) = MLT(:, :, nLats - 1, iBlock) + 12.0
+    endif
+
+  endif
 
 !  write(*,*) mlt(1,1,1)
 
-  where (MLT > 12.0)
-    MLT = MLT - 24.0
+  where (MLT(:, :, :, iBlock) > 12.0)
+    MLT(:, :, :, iBlock) = MLT(:, :, :, iBlock) - 24.0
   end where
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
       sza(iLon, iLat, iBlock) = &
-        acos(SinDec*sin(Latitude(iLat, iBlock)) + &
-             CosDec*CosLatitude(iLat, iBlock)* &
-             cos(pi*(LocalTime(iLon) - 24.0/2.0)/(24.0/2.)))
+        acos(SinDec*sin(Latitude_GB(iLon, iLat, iBlock)) + &
+             CosDec*CosLatitude_GB(iLon, iLat, iBlock)* &
+             cos(pi*(LocalTime(iLon, iLat, iBlock) - 24.0/2.0)/(24.0/2.)))
 
       if (DtLTERadiation < RotationPeriodInput) then
         call calc_avesza(iLon, iLat, iBlock, SinDec, CosDec)
@@ -192,11 +197,13 @@ subroutine calc_physics(iBlock)
 
   call calc_scaled_euv
 
-  do iAlt = 1, nAlts
-    xSolar(:, :, iAlt) = RadialDistance_GB(1:nLons, 1:nLats, iAlt, iBlock) &
-                         *cos(SZA(:, :, iBlock))
-    ySolar(:, :, iAlt) = RadialDistance_GB(1:nLons, 1:nLats, iAlt, iBlock) &
-                         *sin(SZA(:, :, iBlock))
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      xSolar(:, iLon, iLat, iBlock) = RadialDistance_GB(1:nAlts, iLon, iLat, iBlock) &
+                                      *cos(SZA(iLon, iLat, iBlock))
+      ySolar(:, iLon, iLat, iBlock) = RadialDistance_GB(1:nAlts, iLon, iLat, iBlock) &
+                                      *sin(SZA(iLon, iLat, iBlock))
+    enddo
   enddo
 
 end subroutine calc_physics

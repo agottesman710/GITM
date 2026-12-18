@@ -7,6 +7,7 @@ subroutine calc_avesza(iLon, iLat, iBlock, SinDec, CosDec)
   use ModTime
   use ModInputs
   use ModEUV
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -34,17 +35,17 @@ subroutine calc_avesza(iLon, iLat, iBlock, SinDec, CosDec)
       ! Longitude needs to be multiplied by 180/pi to
       ! convert from radians to degree
 
-      if (Longitude(iLon, iBlock)*180.0/pi .LE. 180.0) then
-        X6a = Longitude(iLon, iBlock)/pi + 1.0
+      if (Longitude_GB(iLon, iLat, iBlock)*180.0/pi .LE. 180.0) then
+        X6a = Longitude_GB(iLon, iLat, iBlock)/pi + 1.0
       else
-        X6a = Longitude(iLon, iBlock)/pi - 1.0
+        X6a = Longitude_GB(iLon, iLat, iBlock)/pi - 1.0
       endif
       X6 = pi*X6a !same as 2*pi*X6a/2
-      X3 = SinDec*sin(Latitude(iLat, iBlock))
-      X4 = CosDec*cos(Latitude(iLat, iBlock))
+      X3 = SinDec*sin(Latitude_GB(iLon, iLat, iBlock))
+      X4 = CosDec*cos(Latitude_GB(iLon, iLat, iBlock))
       !   TOFDAY = localtime(ilon)-((Longitude(iLon,iBlock)/360.0)&
       !             *HoursPerDayInput)
-      TOFDAY = localtime(ilon) - ((Longitude(iLon, iBlock)/(2.0*pi)) &
+      TOFDAY = LocalTime(iLon, iLat, iBlock) - ((Longitude_GB(iLon, iLat, iBlock)/(2.0*pi)) &
                                   *HoursPerDayInput)
       if (TOFDAY .LT. 0.0) TOFDAY = TOFDAY + HoursPerDayInput
       XT1 = (TOFDAY*RotationPeriodInput/HoursPerDayInput) - 0.5*DT

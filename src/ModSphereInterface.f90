@@ -273,6 +273,71 @@ contains
 
   end subroutine size_vars_1blk
 
+  ! Stage A: GITM grid arrays are stored (alt, lon, lat, [var], iBlock), but
+  ! the srcSphereAB pack/unpack utilities expect a (lon, lat, alt, [var]) block
+  ! slab with altitudes 1:nAlts. The following helpers copy between the two
+  ! layouts so that the library sees exactly the data (and order) it saw
+  ! before the transposition.
+
+  subroutine copy_gitm_to_ab3(Var_G, Ab_G)
+    ! GITM (alt,lon,lat) block slab -> srcSphereAB (lon,lat,alt=1:nAlts)
+    real, intent(in) :: Var_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
+    real, intent(out) :: Ab_G(-1:nLons + 2, -1:nLats + 2, 1:nAlts)
+    integer :: iLon, iLat, iAlt
+
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          Ab_G(iLon, iLat, iAlt) = Var_G(iAlt, iLon, iLat)
+        enddo
+      enddo
+    enddo
+
+  end subroutine copy_gitm_to_ab3
+
+  subroutine copy_ab_to_gitm3(Ab_G, Var_G)
+    ! srcSphereAB (lon,lat,alt=1:nAlts) -> GITM (alt,lon,lat) block slab
+    ! (altitude ghost cells of Var_G are not touched)
+    real, intent(in) :: Ab_G(-1:nLons + 2, -1:nLats + 2, 1:nAlts)
+    real, intent(inout) :: Var_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
+    integer :: iLon, iLat, iAlt
+
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          Var_G(iAlt, iLon, iLat) = Ab_G(iLon, iLat, iAlt)
+        enddo
+      enddo
+    enddo
+
+  end subroutine copy_ab_to_gitm3
+
+  subroutine copy_gitm_to_ab4(nVar, Var_GV, Ab_GV)
+    ! GITM (alt,lon,lat,var) block slab -> srcSphereAB (lon,lat,alt=1:nAlts,var)
+    integer, intent(in) :: nVar
+    real, intent(in) :: Var_GV(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nVar)
+    real, intent(out) :: Ab_GV(-1:nLons + 2, -1:nLats + 2, 1:nAlts, nVar)
+    integer :: iVar
+
+    do iVar = 1, nVar
+      call copy_gitm_to_ab3(Var_GV(:, :, :, iVar), Ab_GV(:, :, :, iVar))
+    enddo
+
+  end subroutine copy_gitm_to_ab4
+
+  subroutine copy_ab_to_gitm4(nVar, Ab_GV, Var_GV)
+    ! srcSphereAB (lon,lat,alt=1:nAlts,var) -> GITM (alt,lon,lat,var) block slab
+    integer, intent(in) :: nVar
+    real, intent(in) :: Ab_GV(-1:nLons + 2, -1:nLats + 2, 1:nAlts, nVar)
+    real, intent(inout) :: Var_GV(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nVar)
+    integer :: iVar
+
+    do iVar = 1, nVar
+      call copy_ab_to_gitm3(Ab_GV(:, :, :, iVar), Var_GV(:, :, :, iVar))
+    enddo
+
+  end subroutine copy_ab_to_gitm4
+
   subroutine pack_vars_1blk(index, dir, pole, out_array)
 
     integer, intent(in) :: dir, index
@@ -280,43 +345,54 @@ contains
     real, dimension(:), intent(out) :: out_array
     integer :: p, i
 
+    ! Temporaries in the srcSphereAB (lon,lat,alt,[var]) layout
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts) :: tmp3
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, 3) :: tmpV
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, nSpecies) :: tmpN
     real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, nIons) :: ionsTmp
-    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, 3) :: iVelTmp
 
     p = 1 ! start packing at position 1 in out_array
 
+    call copy_gitm_to_ab3(Rho(:, :, :, index), tmp3)
     call AB_1blk3_gc_pack(nLons, nLats, nAlts, 2, &
-                          Rho(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                          tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab4(3, Velocity(:, :, :, :, index), tmpV)
     call AB_1blk4_gc_pack(nLons, nLats, nAlts, 3, 2, &
-                          Velocity(:, :, 1:nAlts, :, index), dir, pole, p, out_array)
+                          tmpV, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab4(nSpecies, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index), tmpN)
     call AB_1blk4_gc_pack(nLons, nLats, nAlts, nSpecies, 2, &
-                          VerticalVelocity(:, :, 1:nAlts, 1:nSpecies, index), dir, pole, p, out_array)
+                          tmpN, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab4(nSpecies, NDensityS(:, :, :, 1:nSpecies, index), tmpN)
     call AB_1blk4_gc_pack(nLons, nLats, nAlts, nSpecies, 2, &
-                          NDensityS(:, :, 1:nAlts, 1:nSpecies, index), dir, pole, p, out_array)
+                          tmpN, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(Temperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_pack(nLons, nLats, nAlts, 2, &
-                          Temperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                          tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(iTemperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_pack(nLons, nLats, nAlts, 2, &
-                          iTemperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                          tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(eTemperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_pack(nLons, nLats, nAlts, 2, &
-                          eTemperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                          tmp3, dir, pole, p, out_array)
 
     if (UseIonAdvection) then
-      ionsTmp = IDensityS(:, :, 1:nAlts, 1:nIons, index)
+      call copy_gitm_to_ab4(nIons, IDensityS(:, :, :, 1:nIons, index), ionsTmp)
       call AB_1blk4_gc_pack(nLons, nLats, nAlts, nIons, 2, &
                             ionsTmp, dir, pole, p, out_array)
       if (NonMagnetic) then
-        iVelTmp = IVelocity(:, :, 1:nAlts, :, index)
+        call copy_gitm_to_ab4(3, IVelocity(:, :, :, :, index), tmpV)
       else
-        iVelTmp = IVelocityPar(:, :, 1:nAlts, :, index)
+        call copy_gitm_to_ab4(3, IVelocityPar(:, :, :, :, index), tmpV)
       endif
       call AB_1blk4_gc_pack(nLons, nLats, nAlts, 3, 2, &
-                            iVelTmp, dir, pole, p, out_array)
+                            tmpV, dir, pole, p, out_array)
     endif
   end subroutine pack_vars_1blk
 
@@ -325,38 +401,68 @@ contains
     real, dimension(:), intent(in) :: in_array
     integer :: p, i
 
+    ! Temporaries in the srcSphereAB (lon,lat,alt,[var]) layout.
+    ! Each is filled from the GITM array, unpacked into (ghost cells only),
+    ! and copied back, so untouched cells keep their values.
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts) :: tmp3
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, 3) :: tmpV
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, nSpecies) :: tmpN
+    real, dimension(-1:nLons + 2, -1:nLats + 2, nAlts, nIons) :: tmpI
+
     p = 1 ! start unpacking at position 1 in in_array
 
+    call copy_gitm_to_ab3(Rho(:, :, :, index), tmp3)
     call AB_1blk3_gc_unpack(nLons, nLats, nAlts, 2, &
-                            Rho(:, :, 1:nAlts, index), dir, p, in_array)
+                            tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, Rho(:, :, :, index))
 
+    call copy_gitm_to_ab4(3, Velocity(:, :, :, :, index), tmpV)
     call AB_1blk4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
-                            Velocity(:, :, 1:nAlts, :, index), dir, p, in_array)
+                            tmpV, dir, p, in_array)
+    call copy_ab_to_gitm4(3, tmpV, Velocity(:, :, :, :, index))
 
+    call copy_gitm_to_ab4(nSpecies, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index), tmpN)
     call AB_1blk4_gc_unpack(nLons, nLats, nAlts, nSpecies, 2, &
-                            VerticalVelocity(:, :, 1:nAlts, 1:nSpecies, index), dir, p, in_array)
+                            tmpN, dir, p, in_array)
+    call copy_ab_to_gitm4(nSpecies, tmpN, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index))
 
+    call copy_gitm_to_ab4(nSpecies, NDensityS(:, :, :, 1:nSpecies, index), tmpN)
     call AB_1blk4_gc_unpack(nLons, nLats, nAlts, nSpecies, 2, &
-                            NDensityS(:, :, 1:nAlts, 1:nSpecies, index), dir, p, in_array)
+                            tmpN, dir, p, in_array)
+    call copy_ab_to_gitm4(nSpecies, tmpN, NDensityS(:, :, :, 1:nSpecies, index))
 
+    call copy_gitm_to_ab3(Temperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_unpack(nLons, nLats, nAlts, 2, &
-                            Temperature(:, :, 1:nAlts, index), dir, p, in_array)
+                            tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, Temperature(:, :, :, index))
 
+    call copy_gitm_to_ab3(iTemperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_unpack(nLons, nLats, nAlts, 2, &
-                            iTemperature(:, :, 1:nAlts, index), dir, p, in_array)
+                            tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, iTemperature(:, :, :, index))
 
+    call copy_gitm_to_ab3(eTemperature(:, :, :, index), tmp3)
     call AB_1blk3_gc_unpack(nLons, nLats, nAlts, 2, &
-                            eTemperature(:, :, 1:nAlts, index), dir, p, in_array)
+                            tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, eTemperature(:, :, :, index))
 
     if (UseIonAdvection) then
+      call copy_gitm_to_ab4(nIons, IDensityS(:, :, :, 1:nIons, index), tmpI)
       call AB_1blk4_gc_unpack(nLons, nLats, nAlts, nIons, 2, &
-                              IDensityS(:, :, 1:nAlts, 1:nIons, index), dir, p, in_array)
+                              tmpI, dir, p, in_array)
+      call copy_ab_to_gitm4(nIons, tmpI, IDensityS(:, :, :, 1:nIons, index))
       if (NonMagnetic) then
+        call copy_gitm_to_ab4(3, IVelocity(:, :, :, :, index), tmpV)
         call AB_1blk4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
-                                IVelocity(:, :, 1:nAlts, :, index), dir, p, in_array)
+                                tmpV, dir, p, in_array)
+        call copy_ab_to_gitm4(3, tmpV, IVelocity(:, :, :, :, index))
       else
+        call copy_gitm_to_ab4(3, IVelocityPar(:, :, :, :, index), tmpV)
         call AB_1blk4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
-                                IVelocityPar(:, :, 1:nAlts, :, index), dir, p, in_array)
+                                tmpV, dir, p, in_array)
+        call copy_ab_to_gitm4(3, tmpV, IVelocityPar(:, :, :, :, index))
       endif
     endif
 
@@ -391,50 +497,52 @@ contains
     integer, intent(in) :: dir, index
     logical, intent(in) :: pole
     real, dimension(:), intent(out) :: out_array
-    integer :: p, i, iIon, iComp
+    integer :: p, i
+    ! Temporaries in the srcSphereAB (lon,lat,alt,[var]) layout
+    real :: tmp3(-1:nLons + 2, -1:nLats + 2, 1:nAlts)
     real :: tmpI(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 1:nIons)
     real :: tmpN(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 1:nSpecies)
     real :: tmpV(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 3)
 
     p = 1 ! start packing at position 1 in out_array
 
+    call copy_gitm_to_ab3(Rho(:, :, :, index), tmp3)
     call AB_array3_gc_pack(nLons, nLats, nAlts, 2, &
-                           Rho(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                           tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab4(3, Velocity(:, :, :, :, index), tmpV)
     call AB_array4_gc_pack(nLons, nLats, nAlts, 3, 2, &
-                           Velocity(:, :, 1:nAlts, :, index), dir, pole, p, out_array)
+                           tmpV, dir, pole, p, out_array)
 
-    tmpN = VerticalVelocity(:, :, 1:nAlts, 1:nSpecies, index)
+    call copy_gitm_to_ab4(nSpecies, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index), tmpN)
     call AB_array4_gc_pack(nLons, nLats, nAlts, nSpecies, 2, &
                            tmpN, dir, pole, p, out_array)
 
-    tmpN = NDensityS(:, :, 1:nAlts, 1:nSpecies, index)
+    call copy_gitm_to_ab4(nSpecies, NDensityS(:, :, :, 1:nSpecies, index), tmpN)
     call AB_array4_gc_pack(nLons, nLats, nAlts, nSpecies, 2, &
                            tmpN, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(Temperature(:, :, :, index), tmp3)
     call AB_array3_gc_pack(nLons, nLats, nAlts, 2, &
-                           Temperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                           tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(iTemperature(:, :, :, index), tmp3)
     call AB_array3_gc_pack(nLons, nLats, nAlts, 2, &
-                           iTemperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                           tmp3, dir, pole, p, out_array)
 
+    call copy_gitm_to_ab3(eTemperature(:, :, :, index), tmp3)
     call AB_array3_gc_pack(nLons, nLats, nAlts, 2, &
-                           eTemperature(:, :, 1:nAlts, index), dir, pole, p, out_array)
+                           tmp3, dir, pole, p, out_array)
 
     if (UseIonAdvection) then
-      do iIon = 1, nIons
-        tmpI(:, :, :, iIon) = IDensityS(:, :, 1:nAlts, iIon, index)
-      enddo
+      call copy_gitm_to_ab4(nIons, IDensityS(:, :, :, 1:nIons, index), tmpI)
       call AB_array4_gc_pack(nLons, nLats, nAlts, nIons, 2, &
                              tmpI, dir, pole, p, out_array)
       if (NonMagnetic) then
-        do iComp = 1, 3
-          tmpV(:, :, :, iComp) = IVelocity(:, :, 1:nAlts, iComp, index)
-        enddo
+        call copy_gitm_to_ab4(3, IVelocity(:, :, :, :, index), tmpV)
       else
-        do iComp = 1, 3
-          tmpV(:, :, :, iComp) = IVelocityPar(:, :, 1:nAlts, iComp, index)
-        enddo
+        call copy_gitm_to_ab4(3, IVelocityPar(:, :, :, :, index), tmpV)
       endif
       call AB_array4_gc_pack(nLons, nLats, nAlts, 3, 2, &
                              tmpV, dir, pole, p, out_array)
@@ -444,64 +552,71 @@ contains
   subroutine unpack_vars_nblk(index, dir, in_array)
     integer, intent(in) :: index, dir
     real, dimension(:), intent(in) :: in_array
-    integer :: p, i, iIon, iComp
+    integer :: p, i
+    ! Temporaries in the srcSphereAB (lon,lat,alt,[var]) layout.
+    ! Each is filled from the GITM array, unpacked into (ghost cells only),
+    ! and copied back, so untouched cells keep their values.
+    real :: tmp3(-1:nLons + 2, -1:nLats + 2, 1:nAlts)
     real :: tmpI(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 1:nIons)
     real :: tmpN(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 1:nSpecies)
     real :: tmpV(-1:nLons + 2, -1:nLats + 2, 1:nAlts, 3)
 
     p = 1 ! start unpacking at position 1 in in_array
 
+    call copy_gitm_to_ab3(Rho(:, :, :, index), tmp3)
     call AB_array3_gc_unpack(nLons, nLats, nAlts, 2, &
-                             Rho(:, :, 1:nAlts, index), dir, p, in_array)
+                             tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, Rho(:, :, :, index))
 
+    call copy_gitm_to_ab4(3, Velocity(:, :, :, :, index), tmpV)
     call AB_array4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
-                             Velocity(:, :, 1:nAlts, :, index), dir, p, in_array)
+                             tmpV, dir, p, in_array)
+    call copy_ab_to_gitm4(3, tmpV, Velocity(:, :, :, :, index))
 
-    tmpN = VerticalVelocity(:, :, 1:nAlts, 1:nSpecies, index)
+    call copy_gitm_to_ab4(nSpecies, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index), tmpN)
     call AB_array4_gc_unpack(nLons, nLats, nAlts, nSpecies, 2, &
                              tmpN, dir, p, in_array)
-    VerticalVelocity(:, :, 1:nAlts, 1:nSpecies, index) = tmpN
+    call copy_ab_to_gitm4(nSpecies, tmpN, &
+                          VerticalVelocity(:, :, :, 1:nSpecies, index))
 
-    tmpN = NDensityS(:, :, 1:nAlts, 1:nSpecies, index)
+    call copy_gitm_to_ab4(nSpecies, NDensityS(:, :, :, 1:nSpecies, index), tmpN)
     call AB_array4_gc_unpack(nLons, nLats, nAlts, nSpecies, 2, &
                              tmpN, dir, p, in_array)
-    NDensityS(:, :, 1:nAlts, 1:nSpecies, index) = tmpN
+    call copy_ab_to_gitm4(nSpecies, tmpN, NDensityS(:, :, :, 1:nSpecies, index))
 
+    call copy_gitm_to_ab3(Temperature(:, :, :, index), tmp3)
     call AB_array3_gc_unpack(nLons, nLats, nAlts, 2, &
-                             Temperature(:, :, 1:nAlts, index), dir, p, in_array)
+                             tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, Temperature(:, :, :, index))
 
+    call copy_gitm_to_ab3(iTemperature(:, :, :, index), tmp3)
     call AB_array3_gc_unpack(nLons, nLats, nAlts, 2, &
-                             iTemperature(:, :, 1:nAlts, index), dir, p, in_array)
+                             tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, iTemperature(:, :, :, index))
 
+    call copy_gitm_to_ab3(eTemperature(:, :, :, index), tmp3)
     call AB_array3_gc_unpack(nLons, nLats, nAlts, 2, &
-                             eTemperature(:, :, 1:nAlts, index), dir, p, in_array)
+                             tmp3, dir, p, in_array)
+    call copy_ab_to_gitm3(tmp3, eTemperature(:, :, :, index))
 
     if (UseIonAdvection) then
-      do iIon = 1, nIons
-        tmpI(:, :, :, iIon) = IDensityS(:, :, 1:nAlts, iIon, index)
-      enddo
+      call copy_gitm_to_ab4(nIons, IDensityS(:, :, :, 1:nIons, index), tmpI)
       call AB_array4_gc_unpack(nLons, nLats, nAlts, nIons, 2, &
                                tmpI, dir, p, in_array)
-      do iIon = 1, nIons
-        IDensityS(:, :, 1:nAlts, iIon, index) = tmpI(:, :, :, iIon)
-      enddo
+      call copy_ab_to_gitm4(nIons, tmpI, IDensityS(:, :, :, 1:nIons, index))
 
-      do iComp = 1, 3
-        if (NonMagnetic) then
-          tmpV(:, :, :, iComp) = IVelocity(:, :, 1:nAlts, iComp, index)
-        else
-          tmpV(:, :, :, iComp) = IVelocityPar(:, :, 1:nAlts, iComp, index)
-        endif
-      enddo
-      call AB_array4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
-                               tmpV, dir, p, in_array)
-      do iComp = 1, 3
-        if (NonMagnetic) then
-          IVelocity(:, :, 1:nAlts, iComp, index) = tmpV(:, :, :, iComp)
-        else
-          IVelocityPar(:, :, 1:nAlts, iComp, index) = tmpV(:, :, :, iComp)
-        endif
-      enddo
+      if (NonMagnetic) then
+        call copy_gitm_to_ab4(3, IVelocity(:, :, :, :, index), tmpV)
+        call AB_array4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
+                                 tmpV, dir, p, in_array)
+        call copy_ab_to_gitm4(3, tmpV, IVelocity(:, :, :, :, index))
+      else
+        call copy_gitm_to_ab4(3, IVelocityPar(:, :, :, :, index), tmpV)
+        call AB_array4_gc_unpack(nLons, nLats, nAlts, 3, 2, &
+                                 tmpV, dir, p, in_array)
+        call copy_ab_to_gitm4(3, tmpV, IVelocityPar(:, :, :, :, index))
+      endif
     endif
 
   end subroutine unpack_vars_nblk
@@ -977,7 +1092,7 @@ contains
       call map_reg_grid(min_ph, min_th, d_ph, d_th, &
                         num_ph, num_th, grid, &
                         phi(:, :, alt), theta(:, :, alt), &
-                        Rho(:, :, alt, ind))
+                        Rho(alt, :, :, ind))
 
       call AB_ITER_next(iter, ind, done)
     enddo
@@ -1032,7 +1147,7 @@ contains
        !! map grid onto this block
       call map_grid(num_ph, num_th, ph, th, grid, &
                     phi(:, :, alt), theta(:, :, alt), &
-                    Rho(:, :, alt, ind))
+                    Rho(alt, :, :, ind))
 
       call AB_ITER_next(iter, ind, done)
     enddo

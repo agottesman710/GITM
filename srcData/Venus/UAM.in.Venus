@@ -114,6 +114,7 @@ none		southern hemisphere amie file
 0.0		IMF By
 -20.0		IMF Bz
 400.0		Solar wind Vx
+5.0		Solar wind density (/cc)
 
 #THERMO
 T		 UseSolarHeating

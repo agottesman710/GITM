@@ -16,10 +16,10 @@ subroutine calc_etemp_sources(Heating, Cooling, iBlock)
   integer, external :: jday
 
   integer, intent(in) :: iBlock
-  real, intent(out)::Heating(nLons, nLats, nAlts)
-  real, intent(out)::Cooling(nLons, nLats, nAlts)
+  real, intent(out)::Heating(nAlts, nLons, nLats)
+  real, intent(out)::Cooling(nAlts, nLons, nLats)
 
-  integer :: i, j, k, N, CLAWIter
+  integer :: iLon, iLat, iAlt, N, CLAWIter
 
   real, dimension(1:2) :: msis_temp
   real, dimension(1:8) :: msis_dens
@@ -34,19 +34,19 @@ subroutine calc_etemp_sources(Heating, Cooling, iBlock)
 
   integer :: iError, DoY
 
-  real, dimension(nLons, &
-                  nLats, &
-                  1:nAlts) :: TOld, &
+  real, dimension(1:nAlts, &
+                  nLons, &
+                  nLats) :: TOld, &
               SolarHeating, eJouleHeating, expansion, &
               f, g, hh, T0, T1, &
               ZZ, Dx1, Dx2, Dx3, Ex1, Ex2, Ex3, ABT, d, Ki2, Ke2, &
               lnA, Lrot_E_N2, Lrot_E_O2, Lvib_e_N2, &
               Lvib_e_O2, Lf_e_O, L_e_O1D, L_e_i, Temp_T
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                   nSpeciesTotal) :: Temp_NDensity
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
                   nIons) :: Temp_IDensity
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -68,65 +68,65 @@ subroutine calc_etemp_sources(Heating, Cooling, iBlock)
 
 !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 
-  do i = 1, nLons
-    do j = 1, nLats
-      do k = 1, nAlts
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      do iAlt = 1, nAlts
 !     write(*,*)'It is Ok----------1'
 
-        Lrot_E_N2(i, j, k) = 2.9e-14*Temp_IDensity(i, j, k, ie_)* &
-                             Temp_NDensity(i, j, k, iN2_)* &
-                             (eTemperature(i, j, k, iBlock) - &
-                              (Temperature(i, j, k, iBlock)*TempUnit(i, j, k)))/ &
-                             sqrt(eTemperature(i, j, k, iBlock))
+        Lrot_E_N2(iAlt, iLon, iLat) = 2.9e-14*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                             Temp_NDensity(iAlt, iLon, iLat, iN2_)* &
+                             (eTemperature(iAlt, iLon, iLat, iBlock) - &
+                              (Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)))/ &
+                             sqrt(eTemperature(iAlt, iLon, iLat, iBlock))
 
-        Lrot_E_O2(i, j, k) = 6.9e-14*Temp_IDensity(i, j, k, ie_)* &
-                             Temp_NDensity(i, j, k, iO2_)* &
-                             (eTemperature(i, j, k, iBlock) - &
-                              (Temperature(i, j, k, iBlock)*TempUnit(i, j, k)))/ &
-                             sqrt(eTemperature(i, j, k, iBlock))
+        Lrot_E_O2(iAlt, iLon, iLat) = 6.9e-14*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                             Temp_NDensity(iAlt, iLon, iLat, iO2_)* &
+                             (eTemperature(iAlt, iLon, iLat, iBlock) - &
+                              (Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)))/ &
+                             sqrt(eTemperature(iAlt, iLon, iLat, iBlock))
 
-        f(i, j, k) = 1.06e4 + 7.51e3*tanh(1.10e-3* &
-                                          (eTemperature(i, j, k, iBlock) - 1800.))
+        f(iAlt, iLon, iLat) = 1.06e4 + 7.51e3*tanh(1.10e-3* &
+                                          (eTemperature(iAlt, iLon, iLat, iBlock) - 1800.))
 
-        g(i, j, k) = 3300.+1.233*(eTemperature(i, j, k, iBlock) - 1000.) - &
-                     2.056e-4*(eTemperature(i, j, k, iBlock) - 1000.)* &
-                     (eTemperature(i, j, k, iBlock) - 4000.)
+        g(iAlt, iLon, iLat) = 3300.+1.233*(eTemperature(iAlt, iLon, iLat, iBlock) - 1000.) - &
+                     2.056e-4*(eTemperature(iAlt, iLon, iLat, iBlock) - 1000.)* &
+                     (eTemperature(iAlt, iLon, iLat, iBlock) - 4000.)
 
-        hh(i, j, k) = 3300.-839.*sin(1.91e-4* &
-                                     (eTemperature(i, j, k, iBlock) - 2700.))
+        hh(iAlt, iLon, iLat) = 3300.-839.*sin(1.91e-4* &
+                                     (eTemperature(iAlt, iLon, iLat, iBlock) - 2700.))
 
-        Lvib_e_N2(i, j, k) = -2.99e-12*Temp_IDensity(i, j, k, ie_)* &
-                             Temp_NDensity(i, j, k, iN2_)* &
-                             exp(f(i, j, k)*(eTemperature(i, j, k, iBlock) - 2000)/ &
-                                 (2000.*eTemperature(i, j, k, iBlock)))* &
-                             (exp(-g(i, j, k)*(eTemperature(i, j, k, iBlock) - &
-                                               Temperature(i, j, k, iBlock)*TempUnit(i, j, k))/ &
-                                  (eTemperature(i, j, k, iBlock)* &
-                                   Temperature(i, j, k, iBlock)*TempUnit(i, j, k))) - 1)
+        Lvib_e_N2(iAlt, iLon, iLat) = -2.99e-12*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                             Temp_NDensity(iAlt, iLon, iLat, iN2_)* &
+                             exp(f(iAlt, iLon, iLat)*(eTemperature(iAlt, iLon, iLat, iBlock) - 2000)/ &
+                                 (2000.*eTemperature(iAlt, iLon, iLat, iBlock)))* &
+                             (exp(-g(iAlt, iLon, iLat)*(eTemperature(iAlt, iLon, iLat, iBlock) - &
+                                               Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock))/ &
+                                  (eTemperature(iAlt, iLon, iLat, iBlock)* &
+                                   Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock))) - 1)
 
 !     write(*,*)'It is Ok----------1bb'
 
-        Lvib_e_O2(i, j, k) = -5.196e-13*Temp_IDensity(i, j, k, ie_)* &
-                             Temp_NDensity(i, j, k, iO2_)* &
-                             exp(hh(i, j, k)*(eTemperature(i, j, k, iBlock) - 700)/ &
-                                 (700.*eTemperature(i, j, k, iBlock)))* &
-                             (exp(-2770*(eTemperature(i, j, k, iBlock) - &
-                                         (Temperature(i, j, k, iBlock)*TempUnit(i, j, k)))/ &
-                                  (eTemperature(i, j, k, iBlock)* &
-                                   (Temperature(i, j, k, iBlock)*TempUnit(i, j, k)))) - 1)
+        Lvib_e_O2(iAlt, iLon, iLat) = -5.196e-13*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                             Temp_NDensity(iAlt, iLon, iLat, iO2_)* &
+                             exp(hh(iAlt, iLon, iLat)*(eTemperature(iAlt, iLon, iLat, iBlock) - 700)/ &
+                                 (700.*eTemperature(iAlt, iLon, iLat, iBlock)))* &
+                             (exp(-2770*(eTemperature(iAlt, iLon, iLat, iBlock) - &
+                                         (Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)))/ &
+                                  (eTemperature(iAlt, iLon, iLat, iBlock)* &
+                                   (Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)))) - 1)
 !     write(*,*)'It is Ok----------1b'
-        T0(i, j, k) = Temperature(i, j, k, iBlock)*TempUnit(i, j, k)
-        T1(i, j, k) = Temperature(i, j, k, iBlock)*TempUnit(i, j, k)
-        ZZ(i, j, k) = 5.+3.*exp(-228./T1(i, j, k)) + exp(-326./T0(i, j, k))
+        T0(iAlt, iLon, iLat) = Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)
+        T1(iAlt, iLon, iLat) = Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)
+        ZZ(iAlt, iLon, iLat) = 5.+3.*exp(-228./T1(iAlt, iLon, iLat)) + exp(-326./T0(iAlt, iLon, iLat))
         c1 = 0.02
         c2 = 0.028
         c3 = 0.008
-        Dx1(i, j, k) = exp(-228./T1(i, j, k))
-        Dx2(i, j, k) = exp(-326./T0(i, j, k))
-        Dx3(i, j, k) = exp(-326./T0(i, j, k))
-        Ex1(i, j, k) = exp(-228./eTemperature(i, j, k, iBlock))
-        Ex2(i, j, k) = exp(-326./eTemperature(i, j, k, iBlock))
-        Ex3(i, j, k) = exp(-98./eTemperature(i, j, k, iBlock) - 228./T1(i, j, k))
+        Dx1(iAlt, iLon, iLat) = exp(-228./T1(iAlt, iLon, iLat))
+        Dx2(iAlt, iLon, iLat) = exp(-326./T0(iAlt, iLon, iLat))
+        Dx3(iAlt, iLon, iLat) = exp(-326./T0(iAlt, iLon, iLat))
+        Ex1(iAlt, iLon, iLat) = exp(-228./eTemperature(iAlt, iLon, iLat, iBlock))
+        Ex2(iAlt, iLon, iLat) = exp(-326./eTemperature(iAlt, iLon, iLat, iBlock))
+        Ex3(iAlt, iLon, iLat) = exp(-98./eTemperature(iAlt, iLon, iLat, iBlock) - 228./T1(iAlt, iLon, iLat))
         E1 = 228.
         E2 = 326.
         E3 = 98.
@@ -137,120 +137,120 @@ subroutine calc_etemp_sources(Heating, Cooling, iBlock)
         B2 = 0.9617
         B3 = 1.1448
 
-        ABT(i, j, k) = &
-          AA1*B1*eTemperature(i, j, k, iBlock)**(B1 - 0.5) &
-          *(c1*(Dx1(i, j, k) - Ex1(i, j, k)) &
-            + 5.91e-9*(TempUnit(i, j, k)* &
-                       Temperature(i, j, k, iBlock) - &
-                       eTemperature(i, j, k, iBlock)) &
-            *((1 + B1)*Dx1(i, j, k) + &
-              (E1/eTemperature(i, j, k, iBlock) + 1 + B1)*Ex1(i, j, k)))
+        ABT(iAlt, iLon, iLat) = &
+          AA1*B1*eTemperature(iAlt, iLon, iLat, iBlock)**(B1 - 0.5) &
+          *(c1*(Dx1(iAlt, iLon, iLat) - Ex1(iAlt, iLon, iLat)) &
+            + 5.91e-9*(TempUnit(iAlt, iLon, iLat, iBlock)* &
+                       Temperature(iAlt, iLon, iLat, iBlock) - &
+                       eTemperature(iAlt, iLon, iLat, iBlock)) &
+            *((1 + B1)*Dx1(iAlt, iLon, iLat) + &
+              (E1/eTemperature(iAlt, iLon, iLat, iBlock) + 1 + B1)*Ex1(iAlt, iLon, iLat)))
 
-        ABT(i, j, k) = &
-          ABT(i, j, k) + AA2*B2*eTemperature(i, j, k, iBlock)**(B2 - 0.5) &
-          *(c2*(Dx2(i, j, k) - Ex2(i, j, k)) &
-            + 5.91e-9*(TempUnit(i, j, k)* &
-                       Temperature(i, j, k, iBlock) - &
-                       eTemperature(i, j, k, iBlock)) &
-            *((1 + B2)*Dx2(i, j, k) + &
-              (E2/eTemperature(i, j, k, iBlock) + 1 + B2)*Ex2(i, j, k)))
+        ABT(iAlt, iLon, iLat) = &
+          ABT(iAlt, iLon, iLat) + AA2*B2*eTemperature(iAlt, iLon, iLat, iBlock)**(B2 - 0.5) &
+          *(c2*(Dx2(iAlt, iLon, iLat) - Ex2(iAlt, iLon, iLat)) &
+            + 5.91e-9*(TempUnit(iAlt, iLon, iLat, iBlock)* &
+                       Temperature(iAlt, iLon, iLat, iBlock) - &
+                       eTemperature(iAlt, iLon, iLat, iBlock)) &
+            *((1 + B2)*Dx2(iAlt, iLon, iLat) + &
+              (E2/eTemperature(iAlt, iLon, iLat, iBlock) + 1 + B2)*Ex2(iAlt, iLon, iLat)))
 
-        ABT(i, j, k) = ABT(i, j, k) + AA3*B3*eTemperature(i, j, k, iBlock)**(B3 - 0.5) &
-                       *(c3*(Dx3(i, j, k) - Ex3(i, j, k)) &
-                         + 5.91e-9*(TempUnit(i, j, k)*Temperature(i, j, k, iBlock) - &
-                                    eTemperature(i, j, k, iBlock)) &
-                         *((1 + B3)*Dx3(i, j, k) + &
-                           (E3/eTemperature(i, j, k, iBlock) + 1 + B3)*Ex3(i, j, k)))
+        ABT(iAlt, iLon, iLat) = ABT(iAlt, iLon, iLat) + AA3*B3*eTemperature(iAlt, iLon, iLat, iBlock)**(B3 - 0.5) &
+                       *(c3*(Dx3(iAlt, iLon, iLat) - Ex3(iAlt, iLon, iLat)) &
+                         + 5.91e-9*(TempUnit(iAlt, iLon, iLat, iBlock)*Temperature(iAlt, iLon, iLat, iBlock) - &
+                                    eTemperature(iAlt, iLon, iLat, iBlock)) &
+                         *((1 + B3)*Dx3(iAlt, iLon, iLat) + &
+                           (E3/eTemperature(iAlt, iLon, iLat, iBlock) + 1 + B3)*Ex3(iAlt, iLon, iLat)))
 
-        Lf_e_O(i, j, k) = -8.629e-6*Temp_IDensity(i, j, k, ie_)* &
-                          Temp_NDensity(i, j, k, iO_3P_)* &
-                          ABT(i, j, k)/ZZ(i, j, k)
+        Lf_e_O(iAlt, iLon, iLat) = -8.629e-6*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                          Temp_NDensity(iAlt, iLon, iLat, iO_3P_)* &
+                          ABT(iAlt, iLon, iLat)/ZZ(iAlt, iLon, iLat)
 
-        Lf_e_O(i, j, k) = 3.4e-12*(1 - 7e-5*eTemperature(i, j, k, iBlock))* &
-                          Temp_IDensity(i, j, k, ie_)* &
-                          Temp_NDensity(i, j, k, iO_3P_)* &
-                          (150./eTemperature(i, j, k, iBlock) + 0.4)* &
-                          (eTemperature(i, j, k, iBlock) - &
-                           Temperature(i, j, k, iBlock)*TempUnit(i, j, k))/ &
-                          (Temperature(i, j, k, iBlock)*TempUnit(i, j, k))
+        Lf_e_O(iAlt, iLon, iLat) = 3.4e-12*(1 - 7e-5*eTemperature(iAlt, iLon, iLat, iBlock))* &
+                          Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                          Temp_NDensity(iAlt, iLon, iLat, iO_3P_)* &
+                          (150./eTemperature(iAlt, iLon, iLat, iBlock) + 0.4)* &
+                          (eTemperature(iAlt, iLon, iLat, iBlock) - &
+                           Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock))/ &
+                          (Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock))
 
 !     write(*,*)'It is Ok----------1c'
 
-        d(i, j, k) = 2.4e4 + 0.3*(eTemperature(i, j, k, iBlock) - 1500.) - &
-                     1.947e-5*(eTemperature(i, j, k, iBlock) - 1500.)* &
-                     (eTemperature(i, j, k, iBlock) - 4000.)
+        d(iAlt, iLon, iLat) = 2.4e4 + 0.3*(eTemperature(iAlt, iLon, iLat, iBlock) - 1500.) - &
+                     1.947e-5*(eTemperature(iAlt, iLon, iLat, iBlock) - 1500.)* &
+                     (eTemperature(iAlt, iLon, iLat, iBlock) - 4000.)
 
-        L_e_O1D(i, j, k) = -1.57e-12*Temp_IDensity(i, j, k, ie_)* &
-                           Temp_NDensity(i, j, k, iO_3P_)* &
-                           exp(d(i, j, k)*(eTemperature(i, j, k, iBlock) - 3000)/ &
-                               (3000.*eTemperature(i, j, k, iBlock)))* &
-                           (exp(-22713*(eTemperature(i, j, k, iBlock) - &
-                                        TempUnit(i, j, k)*Temperature(i, j, k, iBlock))/ &
-                                (eTemperature(i, j, k, iBlock)* &
-                                 TempUnit(i, j, k)*Temperature(i, j, k, iBlock))) - 1)
+        L_e_O1D(iAlt, iLon, iLat) = -1.57e-12*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                           Temp_NDensity(iAlt, iLon, iLat, iO_3P_)* &
+                           exp(d(iAlt, iLon, iLat)*(eTemperature(iAlt, iLon, iLat, iBlock) - 3000)/ &
+                               (3000.*eTemperature(iAlt, iLon, iLat, iBlock)))* &
+                           (exp(-22713*(eTemperature(iAlt, iLon, iLat, iBlock) - &
+                                        TempUnit(iAlt, iLon, iLat, iBlock)*Temperature(iAlt, iLon, iLat, iBlock))/ &
+                                (eTemperature(iAlt, iLon, iLat, iBlock)* &
+                                 TempUnit(iAlt, iLon, iLat, iBlock)*Temperature(iAlt, iLon, iLat, iBlock))) - 1)
 !     write(*,*)'It is Ok----------1d'
 
-        Ki2(i, j, k) = 4*3.14159*Temp_IDensity(i, j, k, ie_)* &
-                       (1.602e-19)**2/(kbc*ITemperature(i, j, k, iBlock))
-        Ke2(i, j, k) = 4*3.14159*Temp_IDensity(i, j, k, ie_)* &
-                       (1.602e-19)**2/(kbc*eTemperature(i, j, k, iBlock))
+        Ki2(iAlt, iLon, iLat) = 4*3.14159*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                       (1.602e-19)**2/(kbc*ITemperature(iAlt, iLon, iLat, iBlock))
+        Ke2(iAlt, iLon, iLat) = 4*3.14159*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                       (1.602e-19)**2/(kbc*eTemperature(iAlt, iLon, iLat, iBlock))
 
-        lnA(i, j, k) = LOG(4.*kbc*eTemperature(i, j, k, iBlock)/ &
-                           ((1.602e-19)**2*sqrt(Ke2(i, j, k)))) - 2*0.577 - &
-                       (Ki2(i, j, k) + Ke2(i, j, k))/Ki2(i, j, k)* &
-                       LOG(sqrt((Ki2(i, j, k) + Ke2(i, j, k))/Ke2(i, j, k)))
+        lnA(iAlt, iLon, iLat) = LOG(4.*kbc*eTemperature(iAlt, iLon, iLat, iBlock)/ &
+                           ((1.602e-19)**2*sqrt(Ke2(iAlt, iLon, iLat)))) - 2*0.577 - &
+                       (Ki2(iAlt, iLon, iLat) + Ke2(iAlt, iLon, iLat))/Ki2(iAlt, iLon, iLat)* &
+                       LOG(sqrt((Ki2(iAlt, iLon, iLat) + Ke2(iAlt, iLon, iLat))/Ke2(iAlt, iLon, iLat)))
 
-        lnA(i, j, k) = 15
+        lnA(iAlt, iLon, iLat) = 15
 
-        L_e_i(i, j, k) = 3.2e-8/3.*Temp_IDensity(i, j, k, ie_)* &
-                         (eTemperature(i, j, k, iBlock) - &
-                          iTemperature(i, j, k, iBlock))/ &
-                         (eTemperature(i, j, k, iBlock))**1.5* &
-                         lnA(i, j, k)*(Temp_IDensity(i, j, k, iO_4SP_) + &
+        L_e_i(iAlt, iLon, iLat) = 3.2e-8/3.*Temp_IDensity(iAlt, iLon, iLat, ie_)* &
+                         (eTemperature(iAlt, iLon, iLat, iBlock) - &
+                          iTemperature(iAlt, iLon, iLat, iBlock))/ &
+                         (eTemperature(iAlt, iLon, iLat, iBlock))**1.5* &
+                         lnA(iAlt, iLon, iLat)*(Temp_IDensity(iAlt, iLon, iLat, iO_4SP_) + &
                                        !                          4.* Temp_IDensity(i,j,k,iHeP_)+                    &
                                        !                          16.*Temp_IDensity(i,j,k,iHP_) +                    &
-                                       0.5*Temp_IDensity(i, j, k, iO2P_) + &
-                                       0.53*Temp_IDensity(i, j, k, iNOP_))
+                                       0.5*Temp_IDensity(iAlt, iLon, iLat, iO2P_) + &
+                                       0.53*Temp_IDensity(iAlt, iLon, iLat, iNOP_))
 !     write(*,*)'It is Ok----------1e'
 
-        TOld(i, j, k) = eTemperature(i, j, k, iBlock)
+        TOld(iAlt, iLon, iLat) = eTemperature(iAlt, iLon, iLat, iBlock)
 
 !     write(*,*)'It is Ok----------2'
 
 !!!!  Heating !!!!!!!!!!!!!!!!!
 
-        SolarHeating(i, j, k) = eEuvHeating(i, j, k, iBlock)
-        eJouleHeating(i, j, k) = 0.0
-        heating(i, j, k) = SolarHeating(i, j, k) + &
-                           eJouleHeating(i, j, k)
-        heating(i, j, k) = heating(i, j, k)*0.5
+        SolarHeating(iAlt, iLon, iLat) = eEuvHeating(iAlt, iLon, iLat, iBlock)
+        eJouleHeating(iAlt, iLon, iLat) = 0.0
+        heating(iAlt, iLon, iLat) = SolarHeating(iAlt, iLon, iLat) + &
+                           eJouleHeating(iAlt, iLon, iLat)
+        heating(iAlt, iLon, iLat) = heating(iAlt, iLon, iLat)*0.5
 !     write(*,*)'It is Ok----------3'
 
 !!!!  cooling !!!!!!!!!!!!!!!!
 
-        cooling(i, j, k) = Lvib_E_O2(i, j, k) &
-                           + Lvib_E_N2(i, j, k) &
-                           + L_e_O1D(i, j, k) &
+        cooling(iAlt, iLon, iLat) = Lvib_E_O2(iAlt, iLon, iLat) &
+                           + Lvib_E_N2(iAlt, iLon, iLat) &
+                           + L_e_O1D(iAlt, iLon, iLat) &
                            !                           +  L_e_i(i,j,k)              &
-                           + Lrot_e_N2(i, j, k) &
-                           + Lrot_e_O2(i, j, k)!           &
+                           + Lrot_e_N2(iAlt, iLon, iLat) &
+                           + Lrot_e_O2(iAlt, iLon, iLat)!           &
 !                           + Lf_e_O(i,j,k)
 
-        cooling(i, j, k) = cooling(i, j, k)*1.602e-19*1e6*0.5
+        cooling(iAlt, iLon, iLat) = cooling(iAlt, iLon, iLat)*1.602e-19*1e6*0.5
 !!!!!! change the units eV cm-3 s-1  to Joule m-3 s-1 !!!!!!!!!
 
-        if (altitude(k)/1000. < 250.) then
-          cooling(i, j, k) = 0.99*Heating(i, j, k)
+        if (altitude(iAlt)/1000. < 250.) then
+          cooling(iAlt, iLon, iLat) = 0.99*Heating(iAlt, iLon, iLat)
         endif
 
       enddo
 
-      do k = 1, nAlts
+      do iAlt = 1, nAlts
 
-        if (cooling(i, j, k) > 1.5*Heating(i, j, k)) &
-          cooling(i, j, k) = 1.5*Heating(i, j, k)
-        if (cooling(i, j, k) < 0.6*Heating(i, j, k)) &
-          cooling(i, j, k) = 0.6*Heating(i, j, k)
+        if (cooling(iAlt, iLon, iLat) > 1.5*Heating(iAlt, iLon, iLat)) &
+          cooling(iAlt, iLon, iLat) = 1.5*Heating(iAlt, iLon, iLat)
+        if (cooling(iAlt, iLon, iLat) < 0.6*Heating(iAlt, iLon, iLat)) &
+          cooling(iAlt, iLon, iLat) = 0.6*Heating(iAlt, iLon, iLat)
 
       enddo
 

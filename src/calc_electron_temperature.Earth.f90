@@ -26,17 +26,17 @@ subroutine calc_electron_ion_temperature(iBlock)
 !       eHeatingp, iHeatingp, eHeatingm, &
 !       iHeatingm, iHeating, lame, lami
 
-  real, dimension(nLons, nLats, 0:nAlts + 1) :: tn, te, ti, etemp, itemp, nn, ni, ne
-  real, dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: lam_e, lam_i, sinI2, sinI
-  real(kind=8), dimension(nLons, nLats, nAlts) :: eConduction, iConduction
+  real, dimension(0:nAlts + 1, nLons, nLats) :: tn, te, ti, etemp, itemp, nn, ni, ne
+  real, dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: lam_e, lam_i, sinI2, sinI
+  real(kind=8), dimension(nAlts, nLons, nLats) :: eConduction, iConduction
 
-  real(kind=8), dimension(nLons, nLats, nAlts) :: eThermo = 0.0, eHeatadv = 0.0, eAdiab = 0.0
+  real(kind=8), dimension(nAlts, nLons, nLats) :: eThermo = 0.0, eHeatadv = 0.0, eAdiab = 0.0
 
-  real, dimension(nLons, nLats, 0:nAlts + 1) :: alts
+  real, dimension(0:nAlts + 1, nLons, nLats) :: alts
   real :: tipct = 1.1
 
   ! calc thermoelectric currents
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: PartialJPara
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: PartialJPara
   real, dimension(-1:nLons + 2, -1:nLats + 2) :: JParaAlt
 
 !!! For Electron Heat Flux
@@ -56,7 +56,7 @@ subroutine calc_electron_ion_temperature(iBlock)
   real(kind=8) :: zu, zl, lamu, laml, nne, tte, nni, tti, neu, nel, uiu, uil
   real(kind=8) :: xcoef, hcoef, fcoef, ilam, m
 
-  real, dimension(nLons, nLats, 0:nAlts + 1) :: uiup
+  real, dimension(0:nAlts + 1, nLons, nLats) :: uiup
 
   integer :: iLon, iLat, iAlt
 
@@ -66,12 +66,12 @@ subroutine calc_electron_ion_temperature(iBlock)
 
   call report("calc_electron_temperature", 2)
 
-  tn = Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)*TempUnit(1:nLons, 1:nLats, 0:nAlts + 1)
-  nn = NDensity(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
-  ne = IDensityS(1:nLons, 1:nLats, 0:nAlts + 1, ie_, iBlock)
-  ni = IDensityS(1:nLons, 1:nLats, 0:nAlts + 1, ie_, iBlock)
-  uiup = IVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_, iBlock)
-  alts = Altitude_GB(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  tn = Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)*TempUnit(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+  nn = NDensity(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+  ne = IDensityS(0:nAlts + 1, 1:nLons, 1:nLats, ie_, iBlock)
+  ni = IDensityS(0:nAlts + 1, 1:nLons, 1:nLats, ie_, iBlock)
+  uiup = IVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock)
+  alts = Altitude_GB(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
 !!!!   Upper Boundary Conditions!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 !!!!!! [Reference: 1. J.T. Hastings and R.G. Roble, Planet. Space Sci., Vol.25, pp.209, 1977.
@@ -103,16 +103,16 @@ subroutine calc_electron_ion_temperature(iBlock)
   do iLat = 1, nLats
     do iLon = 1, nLons
 
-      if (MLT(iLon, iLat, nAlts) < 0.0) then
-        MLT(iLon, iLat, nAlts) = MLT(iLon, iLat, nAlts) + 24.0
+      if (MLT(nAlts, iLon, iLat, iBlock) < 0.0) then
+        MLT(nAlts, iLon, iLat, iBlock) = MLT(nAlts, iLon, iLat, iBlock) + 24.0
       endif
 
-      if (abs(MLT(iLon, iLat, nAlts) - x1) < 12) then
-        temp = 1 - (MLT(iLon, iLat, nAlts) - x1)**2/aa**2 - &
-               (abs(MLatitude(iLon, iLat, nAlts, iBlock)) - y1)**2/bb**2
+      if (abs(MLT(nAlts, iLon, iLat, iBlock) - x1) < 12) then
+        temp = 1 - (MLT(nAlts, iLon, iLat, iBlock) - x1)**2/aa**2 - &
+               (abs(MLatitude(nAlts, iLon, iLat, iBlock)) - y1)**2/bb**2
       else
-        temp = 1 - (24 - abs(MLT(iLon, iLat, nAlts) - x1))**2/aa**2 - &
-               (abs(MLatitude(iLon, iLat, nAlts, iBlock)) - y1)**2/bb**2
+        temp = 1 - (24 - abs(MLT(nAlts, iLon, iLat, iBlock) - x1))**2/aa**2 - &
+               (abs(MLatitude(nAlts, iLon, iLat, iBlock)) - y1)**2/bb**2
       endif
 
       if (temp > 0.0) then
@@ -128,56 +128,56 @@ subroutine calc_electron_ion_temperature(iBlock)
     enddo
   enddo
 
-  sinI2 = (B0(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iUp_, iBlock)/ &
-           B0(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iMag_, iBlock))**2
+  sinI2 = (B0(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iUp_, iBlock)/ &
+           B0(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iMag_, iBlock))**2
   where (sinI2 .LE. 0.01) sinI2 = 0.01
   sinI = sqrt(sinI2)
 
-  te = eTemperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
-  ti = iTemperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  te = eTemperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+  ti = iTemperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ! Calculate electron temperature
 
-  lam_e = lame*sinI2
+  lam_e = lame(:, :, :, iBlock)*sinI2
 
   JParaAlt = 0.0
   PartialJPara = 0.0
 
   call calc_thermoelectric_current
   UserData3D(:, :, :, 2, iBlock) = 0.0
-  UserData3D(1:nLons, 1:nLats, nAlts, 2, iBlock) = JParaAlt(1:nLons, 1:nLats)
+  UserData3D(nAlts, 1:nLons, 1:nLats, 2, iBlock) = JParaAlt(1:nLons, 1:nLats)
 
   NanFound = .false.
 
   ! Use tri-diagnal solver to solve the equation
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
       do iAlt = 1, nAlts
-        zu = alts(iLon, iLat, iAlt + 1) - alts(iLon, iLat, iAlt)
-        zl = alts(iLon, iLat, iAlt) - alts(iLon, iLat, iAlt - 1)
+        zu = alts(iAlt + 1, iLon, iLat) - alts(iAlt, iLon, iLat)
+        zl = alts(iAlt, iLon, iLat) - alts(iAlt - 1, iLon, iLat)
 
-        lamu = lam_e(iLon, iLat, iAlt + 1) - lam_e(iLon, iLat, iAlt)
-        laml = lam_e(iLon, iLat, iAlt) - lam_e(iLon, iLat, iAlt - 1)
-        nne = ne(iLon, iLat, iAlt)
-        tte = te(iLon, iLat, iAlt)
+        lamu = lam_e(iAlt + 1, iLon, iLat) - lam_e(iAlt, iLon, iLat)
+        laml = lam_e(iAlt, iLon, iLat) - lam_e(iAlt - 1, iLon, iLat)
+        nne = ne(iAlt, iLon, iLat)
+        tte = te(iAlt, iLon, iLat)
 
-        neu = ne(iLon, iLat, iAlt + 1) - ne(iLon, iLat, iAlt)
-        nel = ne(iLon, iLat, iAlt) - ne(iLon, iLat, iAlt - 1)
+        neu = ne(iAlt + 1, iLon, iLat) - ne(iAlt, iLon, iLat)
+        nel = ne(iAlt, iLon, iLat) - ne(iAlt - 1, iLon, iLat)
 
-        uiu = uiup(iLon, iLat, iAlt + 1) - uiup(iLon, iLat, iAlt)
-        uil = uiup(iLon, iLat, iAlt) - uiup(iLon, iLat, iAlt - 1)
+        uiu = uiup(iAlt + 1, iLon, iLat) - uiup(iAlt, iLon, iLat)
+        uil = uiup(iAlt, iLon, iLat) - uiup(iAlt - 1, iLon, iLat)
 
-        ilam = lam_e(iLon, iLat, iAlt)
+        ilam = lam_e(iAlt, iLon, iLat)
 
         hcoef = zu*zl*(zu + zl)
         xcoef = 1.5*Boltzmanns_Constant*nne/Dt
         fcoef = (zl/hcoef)**2*lamu + (zu/hcoef)**2*laml
 
         c(iAlt) = 2*ilam/hcoef*zl + fcoef*zl**2
-        b(iAlt) = -xcoef - 2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2) - eHeatingp(iLon, iLat, iAlt)
+        b(iAlt) = -xcoef - 2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2) - eHeatingp(iAlt, iLon, iLat, iBlock)
         a(iAlt) = 2*ilam/hcoef*zu - fcoef*zu**2
-        d(iAlt) = -xcoef*tte - eHeatingm(iLon, iLat, iAlt)
+        d(iAlt) = -xcoef*tte - eHeatingm(iAlt, iLon, iLat, iBlock)
 
         if (DoCheckForNans) then
 
@@ -198,35 +198,35 @@ subroutine calc_electron_ion_temperature(iBlock)
 
           if (ieee_is_nan(d(iAlt))) then
             write(*, *) "d : ", iLon, iLat, iAlt
-            write(*, *) xcoef, tte, eHeatingm(iLon, iLat, iAlt)
+            write(*, *) xcoef, tte, eHeatingm(iAlt, iLon, iLat, iBlock)
             NanFound = .true.
           endif
 
         endif
 
-        eConduction(iLon, iLat, iAlt) = c(iAlt)*te(iLon, iLat, iAlt + 1) + &
-                                        a(iAlt)*te(iLon, iLat, iAlt + 1) + &
+        eConduction(iAlt, iLon, iLat) = c(iAlt)*te(iAlt + 1, iLon, iLat) + &
+                                        a(iAlt)*te(iAlt + 1, iLon, iLat) + &
                                         (-2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2))*tte
 
         if (DoCheckForNans) then
-          if (ieee_is_nan(eConduction(iLon, iLat, iAlt))) then
+          if (ieee_is_nan(eConduction(iAlt, iLon, iLat))) then
             write(*, *) "eCondu : ", iLon, iLat, iAlt
             NanFound = .true.
           endif
         endif
 
-        if (abs(MLatitude(iLon, iLat, nAlts, iBlock)) .GE. 45.) then
+        if (abs(MLatitude(nAlts, iLon, iLat, iBlock)) .GE. 45.) then
 
-          eThermo(iLon, iLat, iAlt) = &
+          eThermo(iAlt, iLon, iLat) = &
             5./2.*Boltzmanns_Constant &
             /Element_Charge &
             *JParaAlt(iLon, iLat) &
-            *((te(iLon, iLat, iAlt + 1) - te(iLon, iLat, iAlt))*zl**2 &
-              + (te(iLon, iLat, iAlt) - te(iLon, iLat, iAlt - 1))*zu**2)/hcoef
+            *((te(iAlt + 1, iLon, iLat) - te(iAlt, iLon, iLat))*zl**2 &
+              + (te(iAlt, iLon, iLat) - te(iAlt - 1, iLon, iLat))*zu**2)/hcoef
 
-          eHeatadv(iLon, iLat, iAlt) = eThermo(iLon, iLat, iAlt)/5.*3.
+          eHeatadv(iAlt, iLon, iLat) = eThermo(iAlt, iLon, iLat)/5.*3.
 
-          eAdiab(iLon, iLat, iAlt) = &
+          eAdiab(iAlt, iLon, iLat) = &
             -Boltzmanns_Constant*JParaAlt(iLon, iLat) &
             /nne/Element_Charge*tte* &
             (zl**2*neu + zu**2*nel)/hcoef
@@ -281,59 +281,59 @@ subroutine calc_electron_ion_temperature(iBlock)
       a(1) = 0
       b(1) = 1
       c(1) = 0
-      d(1) = Temperature(iLon, iLat, 1, iBlock)*TempUnit(iLon, iLat, 1)
+      d(1) = Temperature(1, iLon, iLat, iBlock)*TempUnit(1, iLon, iLat, iBlock)
 
       a(nAlts) = -1
       b(nAlts) = 1
       c(nAlts) = 0
-      d(nAlts) = dAlt_GB(iLon, iLat, nAlts, iBlock)*eflux(iLon, iLat) &
-                 /lam_e(iLon, iLat, nAlts)
+      d(nAlts) = dAlt_GB(nAlts, iLon, iLat, iBlock)*eflux(iLon, iLat) &
+                 /lam_e(nAlts, iLon, iLat)
 
       call tridag(a, b, c, d, u)
 
-      etemp(iLon, iLat, 1:nAlts) = u(1:nAlts)
-      etemp(iLon, iLat, nAlts + 1) = etemp(iLon, iLat, nAlts)
-      etemp(iLon, iLat, 0) = etemp(iLon, iLat, 1)
+      etemp(1:nAlts, iLon, iLat) = u(1:nAlts)
+      etemp(nAlts + 1, iLon, iLat) = etemp(nAlts, iLon, iLat)
+      etemp(0, iLon, iLat) = etemp(1, iLon, iLat)
 
       if (NanFound) call stop_gitm('must stop')
 
     enddo
   enddo
 
-  lam_i = lami*sinI2
+  lam_i = lami(:, :, :, iBlock)*sinI2
   ! Use tri-diagnal solver to solve the equation
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
       do iAlt = 1, nAlts
-        zu = alts(iLon, iLat, iAlt + 1) - alts(iLon, iLat, iAlt)
-        zl = alts(iLon, iLat, iAlt) - alts(iLon, iLat, iAlt - 1)
+        zu = alts(iAlt + 1, iLon, iLat) - alts(iAlt, iLon, iLat)
+        zl = alts(iAlt, iLon, iLat) - alts(iAlt - 1, iLon, iLat)
 
-        lamu = lam_i(iLon, iLat, iAlt + 1) - lam_i(iLon, iLat, iAlt)
-        laml = lam_i(iLon, iLat, iAlt) - lam_i(iLon, iLat, iAlt - 1)
-        nni = ni(iLon, iLat, iAlt)
-        tti = ti(iLon, iLat, iAlt)
-        ilam = lam_i(iLon, iLat, iAlt)
+        lamu = lam_i(iAlt + 1, iLon, iLat) - lam_i(iAlt, iLon, iLat)
+        laml = lam_i(iAlt, iLon, iLat) - lam_i(iAlt - 1, iLon, iLat)
+        nni = ni(iAlt, iLon, iLat)
+        tti = ti(iAlt, iLon, iLat)
+        ilam = lam_i(iAlt, iLon, iLat)
 
         hcoef = zu*zl*(zu + zl)
         xcoef = 1.5*Boltzmanns_Constant*nni/Dt
         fcoef = (zl/hcoef)**2*lamu + (zu/hcoef)**2*laml
 
         a(iAlt) = 2*ilam/hcoef*zu - fcoef*zu**2
-        b(iAlt) = -xcoef - 2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2) - iHeatingp(iLon, iLat, iAlt)
+        b(iAlt) = -xcoef - 2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2) - iHeatingp(iAlt, iLon, iLat, iBlock)
         c(iAlt) = 2*ilam/hcoef*zl + fcoef*zl**2
-        d(iAlt) = -xcoef*tti - iHeatingm(iLon, iLat, iAlt)
+        d(iAlt) = -xcoef*tti - iHeatingm(iAlt, iLon, iLat, iBlock)
 
         if (iAlt .EQ. nAlts) then
           a(iAlt) = 0.
-          b(iAlt) = -xcoef - iHeatingp(iLon, iLat, iAlt)
+          b(iAlt) = -xcoef - iHeatingp(iAlt, iLon, iLat, iBlock)
           c(iAlt) = 0.
-          d(iAlt) = -xcoef*tti - iHeatingm(iLon, iLat, iAlt)
+          d(iAlt) = -xcoef*tti - iHeatingm(iAlt, iLon, iLat, iBlock)
         endif
 
-        iConduction(iLon, iLat, iAlt) = c(iAlt)*ti(iLon, iLat, iAlt + 1) + &
-                                        a(iAlt)*ti(iLon, iLat, iAlt + 1) + &
+        iConduction(iAlt, iLon, iLat) = c(iAlt)*ti(iAlt + 1, iLon, iLat) + &
+                                        a(iAlt)*ti(iAlt + 1, iLon, iLat) + &
                                         (-2*ilam/hcoef*(zu + zl) + fcoef*(zu**2 - zl**2))*tti
       enddo
 
@@ -341,13 +341,13 @@ subroutine calc_electron_ion_temperature(iBlock)
       a(1) = 0
       b(1) = 1
       c(1) = 0
-      d(1) = Temperature(iLon, iLat, 1, iBlock)*TempUnit(iLon, iLat, 1)
+      d(1) = Temperature(1, iLon, iLat, iBlock)*TempUnit(1, iLon, iLat, iBlock)
 
       call tridag(a, b, c, d, u)
 
-      itemp(iLon, iLat, 1:nAlts) = u(1:nAlts)
-      itemp(iLon, iLat, nAlts + 1) = itemp(iLon, iLat, nAlts)
-      itemp(iLon, iLat, 0) = itemp(iLon, iLat, 1)
+      itemp(1:nAlts, iLon, iLat) = u(1:nAlts)
+      itemp(nAlts + 1, iLon, iLat) = itemp(nAlts, iLon, iLat)
+      itemp(0, iLon, iLat) = itemp(1, iLon, iLat)
     enddo
   enddo
 
@@ -355,19 +355,19 @@ subroutine calc_electron_ion_temperature(iBlock)
   where (etemp .LT. tn) etemp = tn
   where (etemp .GT. 6000.) etemp = 6000.
 
-  eTemperature(1:nLons, 1:nLats, 1:nAlts + 1, iBlock) = etemp(1:nLons, 1:nLats, 1:nAlts + 1)
-  eTemperature(1:nLons, 1:nLats, 0, iBlock) = Temperature(1:nLons, 1:nLats, 0, iBlock)*TempUnit(1:nLons, 1:nLats, 0)
-  eTemperature(1:nLons, 1:nLats, -1, iBlock) = Temperature(1:nLons, 1:nLats, -1, iBlock)*TempUnit(1:nLons, 1:nLats, -1)
-  eTemperature(1:nLons, 1:nLats, nAlts + 2, iBlock) = etemp(1:nLons, 1:nLats, nAlts + 1)
+  eTemperature(1:nAlts + 1, 1:nLons, 1:nLats, iBlock) = etemp(1:nAlts + 1, 1:nLons, 1:nLats)
+  eTemperature(0, 1:nLons, 1:nLats, iBlock) = Temperature(0, 1:nLons, 1:nLats, iBlock)*TempUnit(0, 1:nLons, 1:nLats, iBlock)
+  eTemperature(-1, 1:nLons, 1:nLats, iBlock) = Temperature(-1, 1:nLons, 1:nLats, iBlock)*TempUnit(-1, 1:nLons, 1:nLats, iBlock)
+  eTemperature(nAlts + 2, 1:nLons, 1:nLats, iBlock) = etemp(nAlts + 1, 1:nLons, 1:nLats)
 
   where (itemp .GT. tipct*etemp) itemp = tipct*etemp
   where (itemp .LT. tn) itemp = tn
   where (itemp .GT. 6000.) itemp = 6000.
 
-  iTemperature(1:nLons, 1:nLats, 1:nAlts + 1, iBlock) = itemp(1:nLons, 1:nLats, 1:nAlts + 1)
-  iTemperature(1:nLons, 1:nLats, 0, iBlock) = Temperature(1:nLons, 1:nLats, 0, iBlock)*TempUnit(1:nLons, 1:nLats, 0)
-  iTemperature(1:nLons, 1:nLats, -1, iBlock) = Temperature(1:nLons, 1:nLats, -1, iBlock)*TempUnit(1:nLons, 1:nLats, -1)
-  iTemperature(1:nLons, 1:nLats, nAlts + 2, iBlock) = itemp(1:nLons, 1:nLats, nAlts + 1)
+  iTemperature(1:nAlts + 1, 1:nLons, 1:nLats, iBlock) = itemp(1:nAlts + 1, 1:nLons, 1:nLats)
+  iTemperature(0, 1:nLons, 1:nLats, iBlock) = Temperature(0, 1:nLons, 1:nLats, iBlock)*TempUnit(0, 1:nLons, 1:nLats, iBlock)
+  iTemperature(-1, 1:nLons, 1:nLats, iBlock) = Temperature(-1, 1:nLons, 1:nLats, iBlock)*TempUnit(-1, 1:nLons, 1:nLats, iBlock)
+  iTemperature(nAlts + 2, 1:nLons, 1:nLats, iBlock) = itemp(nAlts + 1, 1:nLons, 1:nLats)
 
   call report("done with calc_electron_temperature", 2)
 
@@ -405,16 +405,18 @@ contains
 
   Subroutine calc_thermoelectric_current
 
-    real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: iVelo, eVelo
-    real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: JuTotal, OverB0
-    real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: DivJPerp, JuTotalDotB
-    real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: &
+    use ModGitmHorizOps, only: UAM_Gradient_GC
+
+    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3) :: iVelo, eVelo
+    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3) :: JuTotal, OverB0
+    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: DivJPerp, JuTotalDotB
+    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3) :: &
       Gradient_GC
 
     integer :: iDir
 
     iVelo = IVelocity(:, :, :, :, iBlock)
-    eVelo = ExB(:, :, :, :)
+    eVelo = ExB(:, :, :, :, iBlock)
 
     JuTotal = 0.0
 
@@ -425,12 +427,12 @@ contains
       OverB0(:, :, :, iDir) = B0(:, :, :, iDir, iBlock)/B0(:, :, :, iMag_, iBlock)**2
     enddo
 
-    do iAlt = -1, nAlts + 2
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-          JuTotalDotB(iLon, iLat, iAlt) = sum( &
-                                          JuTotal(iLon, iLat, iAlt, 1:3)* &
-                                          B0(iLon, iLat, iAlt, 1:3, iBlock))
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = -1, nAlts + 2
+          JuTotalDotB(iAlt, iLon, iLat) = sum( &
+                                          JuTotal(iAlt, iLon, iLat, 1:3)* &
+                                          B0(iAlt, iLon, iLat, 1:3, iBlock))
         enddo
       enddo
     enddo
@@ -452,8 +454,14 @@ contains
     PartialJPara = -DivJPerp
 
     JParaAlt = 0.0
-    do iAlt = 1, nAlts
-      JParaAlt(:, :) = JParaAlt(:, :) - DivJPerp(:, :, iAlt)*dAlt_GB(:, :, iAlt, iBlock)
+    ! Column integral, alt innermost (same summation order per column)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        do iAlt = 1, nAlts
+          JParaAlt(iLon, iLat) = JParaAlt(iLon, iLat) &
+                                 - DivJPerp(iAlt, iLon, iLat)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
   end Subroutine calc_thermoelectric_current
@@ -474,6 +482,8 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
   use ModTime
   use ModInputs
   use ieee_arithmetic
+  use ModGitmGeometry, only: CoordJ_GB, CoordK_GB, Latitude_GB, UseGenericOps
+  use ModGitmHorizOps, only: horiz_field_conduction
 
   implicit none
   integer, intent(in) :: iBlock
@@ -482,7 +492,7 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 !       eHeatingp, iHeatingp, eHeatingm, &
 !       iHeatingm, iHeating, lame, lami
 
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: &
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: &
     nn, ni, ne, nh, nhe, no, nn2, no2, nnr, nno, &
     tn, te, ti, temp, te_6000, te_exc, tn_exc, &
     nop, no2p, nn2p, nnop, nhp, nhep, nnp, &
@@ -490,12 +500,12 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
     nu_oo2p, nu_n2n2p, tr, dv2, dv2_en, dv2_ei, &
     nu_onop, nu_o2nop, nu_n2nop
 
-  real(kind=8), dimension(-1:nLons + 2, -1:nLats + 2, 0:nAlts + 1) :: te_con, ti_con
+  real(kind=8), dimension(0:nAlts + 1, -1:nLons + 2, -1:nLats + 2) :: te_con, ti_con
   real(kind=8), dimension(-1:nLons + 2, -1:nLats + 2) :: &
     dtedphe, dtidphe, dtedtheta, dtidtheta
   real(kind=8), dimension(-1:nLons + 2, -1:nLats + 2) :: &
     dledphe, dlidphe, dledtheta, dlidtheta
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: &
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: &
     Qphe, Qenc, Qeic, Qiec, &
     Qinc_t, Qinc_v, Qnic_t, Qnic_v, iAdvection, Qaurora, QprecipIon, &
     Qencp, Qeicp, Qiecp, Qinc_tp, Qrotp, Qfp, Qexcp, Qvib_o2p, Qvib_n2p, &
@@ -504,40 +514,40 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
     Qeconhm, Qeconhp, Qiconhm, Qiconhp
   !! Conduction perpendicular to field lines
   !! Magnetic dip/declination angles, Conductivities
-  real(kind=8), dimension(nLons, nLats, 0:nAlts + 1) :: &
+  real(kind=8), dimension(0:nAlts + 1, nLons, nLats) :: &
     cos2dip, magh2, sin2dec, cos2dec, sindec, cosdec
   real(kind=8), dimension(nLons, nLats) :: &
     sin2theta, sintheta, costheta !! polar angle
   real(kind=8) :: dLon, dLat
-  real, dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: &
+  real, dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: &
     lam_op, lam_o2p, lam_n2p, lam_nop, lam_np
   integer :: Ao = 16, Ao2 = 32, An2 = 28, Ano = 30, An = 14
 
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: x, epsilon, logx
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: dz_u, dz_l
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: alts
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: x, epsilon, logx
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: dz_u, dz_l
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: alts
 
 ! for O2 vibration
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, 10) :: Q0v
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, 10) :: Q0v
   real(kind=8), dimension(7) :: Av, Bv, Cv, Dv, Fv, Gv
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: logQ
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: logQ
 
 ! for V2 vibration
   real(kind=8), dimension(10) :: Av0, Bv0, Cv0, Dv0, Fv0
   real(kind=8), dimension(2:9) :: Av1, Bv1, Cv1, Dv1, Fv1
   real(kind=8) :: Av0L, Bv0L, Cv0L, Dv0L, Fv0L
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, 10)  :: logQv0
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, 2:9) :: logQv1
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, 10)  :: logQv0
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, 2:9) :: logQv1
   real(kind=8) :: tte, ttn, tte_6000
   integer :: iLevel, iIon, iSpecies
 
 ! for O fine structure
   real(kind=8), parameter :: s21 = 1.863e-11
   real(kind=8), parameter :: s20 = 1.191e-11
-  real, dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: s10, Dfine
+  real, dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: s10, Dfine
 
 ! for O excitation
-  real(kind=8), dimension(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1) :: dexc
+  real(kind=8), dimension(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1) :: dexc
 
 ! Aurora heaeting efficiency coefffient
   real(kind=8) :: auroheat = 1.0
@@ -545,41 +555,41 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
   integer :: iDir, iAlt, iLon, iLat
   real :: tipct = 1.1
 
-  te = eTemperature(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iBlock)
-  ti = iTemperature(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iBlock)
-  te_con = eTemperature(-1:nLons + 2, -1:nLats + 2, 0:nAlts + 1, iBlock)
-  ti_con = iTemperature(-1:nLons + 2, -1:nLats + 2, 0:nAlts + 1, iBlock)
-  tn = Temperature(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iBlock)* &
-       TempUnit(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1)
-  nn = NDensity(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iBlock)
-  ne = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, ie_, iBlock)
-  ni = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, ie_, iBlock)
-  no = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO_3P_, iBlock) &
-       + NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO_1D_, iBlock)
+  te = eTemperature(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)
+  ti = iTemperature(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)
+  te_con = eTemperature(0:nAlts + 1, -1:nLons + 2, -1:nLats + 2, iBlock)
+  ti_con = iTemperature(0:nAlts + 1, -1:nLons + 2, -1:nLats + 2, iBlock)
+  tn = Temperature(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)* &
+       TempUnit(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)
+  nn = NDensity(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)
+  ne = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, ie_, iBlock)
+  ni = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, ie_, iBlock)
+  no = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO_3P_, iBlock) &
+       + NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO_1D_, iBlock)
 
   !Neutral Nitrgen
-  nnr = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iN_4S_, iBlock) &
-        + NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iN_2D_, iBlock) &
-        + NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iN_2P_, iBlock)
+  nnr = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iN_4S_, iBlock) &
+        + NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iN_2D_, iBlock) &
+        + NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iN_2P_, iBlock)
 
-  nh = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iH_, iBlock)
-  nhe = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iHe_, iBlock)
-  nn2 = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iN2_, iBlock)
-  no2 = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO2_, iBlock)
-  nno = NDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iNO_, iBlock)
+  nh = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iH_, iBlock)
+  nhe = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iHe_, iBlock)
+  nn2 = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iN2_, iBlock)
+  no2 = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO2_, iBlock)
+  nno = NDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iNO_, iBlock)
 ! Ions
 
-  nop = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO_4SP_, iBlock) + &
-        IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO_2DP_, iBlock) + &
-        IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO_2PP_, iBlock)
-  no2p = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iO2P_, iBlock)
-  nn2p = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iN2P_, iBlock)
-  nnop = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iNOP_, iBlock)
-  nhp = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iHP_, iBlock)
-  nhep = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iHeP_, iBlock)
-  nnp = IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iNP_, iBlock)
+  nop = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO_4SP_, iBlock) + &
+        IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO_2DP_, iBlock) + &
+        IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO_2PP_, iBlock)
+  no2p = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iO2P_, iBlock)
+  nn2p = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iN2P_, iBlock)
+  nnop = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iNOP_, iBlock)
+  nhp = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iHP_, iBlock)
+  nhep = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iHeP_, iBlock)
+  nnp = IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iNP_, iBlock)
 
-  alts = Altitude_GB(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iBlock)
+  alts = Altitude_GB(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iBlock)
 
   where (ti .LE. tn) ti = tn*1.0001
   where (te .LE. tn) te = tn*1.0001
@@ -604,30 +614,30 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
  !!! change epsilon
 !   where(alts .LE. 20000.) epsilon = 0.0001
 
-  Qphe(1:nLons, 1:nLats, 1:nAlts) = &
-    epsilon(1:nLons, 1:nLats, 1:nAlts)*( &
-    EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iO_4SP_, iBlock) & ! *no(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iO2P_, iBlock) & ! *no2(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iN2P_, iBlock) & ! *nn2(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iNP_, iBlock) & ! *nnr(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iNOP_, iBlock) & ! *nno(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iO_2DP_, iBlock) & ! *no(1:nLons,1:nLats,1:nAlts)  &
-    + EuvIonRateS(1:nLons, 1:nLats, 1:nAlts, iO_2PP_, iBlock) & !*no(1:nLons,1:nLats,1:nAlts)  &
+  Qphe(1:nAlts, 1:nLons, 1:nLats) = &
+    epsilon(1:nAlts, 1:nLons, 1:nLats)*( &
+    EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iO_4SP_, iBlock) & ! *no(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iO2P_, iBlock) & ! *no2(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iN2P_, iBlock) & ! *nn2(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iNP_, iBlock) & ! *nnr(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iNOP_, iBlock) & ! *nno(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iO_2DP_, iBlock) & ! *no(1:nLons,1:nLats,1:nAlts)  &
+    + EuvIonRateS(1:nAlts, 1:nLons, 1:nLats, iO_2PP_, iBlock) & !*no(1:nLons,1:nLats,1:nAlts)  &
     )
 
   if (DoCheckForNans) then
     do iLon = 1, nLons
       do iLat = 1, nLats
         do iAlt = 1, nAlts
-          if (ieee_is_nan(Qphe(iLon, iLat, iAlt))) then
+          if (ieee_is_nan(Qphe(iAlt, iLon, iLat))) then
             write(*, *) iLon, iLat, iAlt
-            write(*, *) 'x : ', x(iLon, iLat, iAlt)
-            write(*, *) 'ne : ', ne(iLon, iLat, iAlt)
-            write(*, *) 'nn2 : ', nn2(iLon, iLat, iAlt)
-            write(*, *) 'no2 : ', no2(iLon, iLat, iAlt)
-            write(*, *) 'no : ', no(iLon, iLat, iAlt)
-            write(*, *) 'ep : ', epsilon(iLon, iLat, iAlt)
-            write(*, *) 'qphe : ', qphe(iLon, iLat, iAlt)
+            write(*, *) 'x : ', x(iAlt, iLon, iLat)
+            write(*, *) 'ne : ', ne(iAlt, iLon, iLat)
+            write(*, *) 'nn2 : ', nn2(iAlt, iLon, iLat)
+            write(*, *) 'no2 : ', no2(iAlt, iLon, iLat)
+            write(*, *) 'no : ', no(iAlt, iLon, iLat)
+            write(*, *) 'ep : ', epsilon(iAlt, iLon, iLat)
+            write(*, *) 'qphe : ', qphe(iAlt, iLon, iLat)
             call stop_gitm('epsilon')
           endif
         enddo
@@ -637,23 +647,23 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 
 ! Auroral heating
   Qaurora = 0.0
-  Qaurora(1:nLons, 1:nLats, 1:nAlts) = &
+  Qaurora(1:nAlts, 1:nLons, 1:nLats) = &
     auroheat &
-    *epsilon(1:nLons, 1:nLats, 1:nAlts)*( &
-    AuroralIonRateS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock) &
-    + AuroralIonRateS(1:nLons, 1:nLats, 1:nAlts, iO2_, iBlock) &
-    + AuroralIonRateS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock) &
-    + AuroralIonRateS(1:nLons, 1:nLats, 1:nAlts, iHe_, iBlock) &
+    *epsilon(1:nAlts, 1:nLons, 1:nLats)*( &
+    AuroralIonRateS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock) &
+    + AuroralIonRateS(1:nAlts, 1:nLons, 1:nLats, iO2_, iBlock) &
+    + AuroralIonRateS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock) &
+    + AuroralIonRateS(1:nAlts, 1:nLons, 1:nLats, iHe_, iBlock) &
     )
 
 ! Ion Precipitation heating
 
   QprecipIon = 0.0
-  QprecipIon(1:nLons, 1:nLats, 1:nAlts) = &
-    epsilon(1:nLons, 1:nLats, 1:nAlts)*( &
-    IonPrecipIonRateS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock) &
-    + IonPrecipIonRateS(1:nLons, 1:nLats, 1:nAlts, iO2_, iBlock) &
-    + IonPrecipIonRateS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock) &
+  QprecipIon(1:nAlts, 1:nLons, 1:nLats) = &
+    epsilon(1:nAlts, 1:nLons, 1:nLats)*( &
+    IonPrecipIonRateS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock) &
+    + IonPrecipIonRateS(1:nAlts, 1:nLons, 1:nLats, iO2_, iBlock) &
+    + IonPrecipIonRateS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock) &
     )
 
 ! 2. ion-electron collisions From Schunk and Nagy 2009, and Bei-Chen Zhang and Y. Kamide 2003
@@ -703,8 +713,8 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 
   dv2_en = 0.0
   do iDir = 1, 3
-    dv2_en = dv2_en + (Velocity(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir, iBlock) &
-                       - ExB(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir))**2
+    dv2_en = dv2_en + (Velocity(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock) &
+                       - ExB(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock))**2
   enddo
 
   Qenc_v = ne*Mass_Electron*dv2_en* &
@@ -717,8 +727,8 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 
   dv2_ei = 0.0
   do iDir = 1, 3
-    dv2_ei = dv2_ei + (IVelocity(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir, iBlock) &
-                       - ExB(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir))**2
+    dv2_ei = dv2_ei + (IVelocity(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock) &
+                       - ExB(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock))**2
   enddo
 
   Qeic_v = ne*Mass_Electron*dv2_ei*5.45*1.e-5/(te**1.5)*(nop + no2p + nn2p + nnop + nnp)
@@ -823,39 +833,39 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
   logQv0 = -20.
   logQv1 = -20.
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
       do iAlt = 1, nAlts
 
-        tte = te(iLon, iLat, iAlt)
-        ttn = tn(iLon, iLat, iAlt)
-        tte_6000 = te_6000(iLon, iLat, iAlt)
+        tte = te(iAlt, iLon, iLat)
+        ttn = tn(iAlt, iLon, iLat)
+        tte_6000 = te_6000(iAlt, iLon, iLat)
 
         if (tte .LE. 1500 .AND. tte .GT. 300) then
           !       if (tte .LE. 1500.) then
 
-          logQv0(iLon, iLat, iAlt, 1) = Av0L + Bv0L*tte + Cv0L*tte**2 + Dv0L*tte**3 + Fv0L*tte**4 - 16.
-          Qvib_n2(iLon, iLat, iAlt) = (1.-exp(-3353./ttn))* &
-                                      10**logQv0(iLon, iLat, iAlt, 1)*(1.-exp(1*3353.*(1./tte - 1./ttn)))
+          logQv0(iAlt, iLon, iLat, 1) = Av0L + Bv0L*tte + Cv0L*tte**2 + Dv0L*tte**3 + Fv0L*tte**4 - 16.
+          Qvib_n2(iAlt, iLon, iLat) = (1.-exp(-3353./ttn))* &
+                                      10**logQv0(iAlt, iLon, iLat, 1)*(1.-exp(1*3353.*(1./tte - 1./ttn)))
 
 !         else if (tte .LE. 6000 .AND. tte .GT. 1500) then
         else if (tte .GT. 1500) then
 
-          logQv0(iLon, iLat, iAlt, :) = Av0 + Bv0*tte_6000 + Cv0*tte_6000**2 &
+          logQv0(iAlt, iLon, iLat, :) = Av0 + Bv0*tte_6000 + Cv0*tte_6000**2 &
                                         + Dv0*tte_6000**3 + Fv0*tte_6000**4 - 16.
-          logQv1(iLon, iLat, iAlt, :) = Av1 + Bv1*tte_6000 + Cv1*tte_6000**2 &
+          logQv1(iAlt, iLon, iLat, :) = Av1 + Bv1*tte_6000 + Cv1*tte_6000**2 &
                                         + Dv1*tte_6000**3 + Fv1*tte_6000**4 - 16.
 
           do iLevel = 1, 10
-            Qvib_n2(iLon, iLat, iAlt) = Qvib_n2(iLon, iLat, iAlt) + &
-                                        (1.-exp(-3353./ttn))*10**logQv0(iLon, iLat, iAlt, iLevel) &
+            Qvib_n2(iAlt, iLon, iLat) = Qvib_n2(iAlt, iLon, iLat) + &
+                                        (1.-exp(-3353./ttn))*10**logQv0(iAlt, iLon, iLat, iLevel) &
                                         *(1.-exp(iLevel*3353.*(1./tte - 1./ttn)))
           enddo
 
           do iLevel = 2, 9
-            Qvib_n2(iLon, iLat, iAlt) = Qvib_n2(iLon, iLat, iAlt) + &
+            Qvib_n2(iAlt, iLon, iLat) = Qvib_n2(iAlt, iLon, iLat) + &
                                         (1.-exp(-3353./ttn))*exp(-3353./ttn) &
-                                        *10**logQv1(iLon, iLat, iAlt, iLevel)* &
+                                        *10**logQv1(iAlt, iLon, iLat, iLevel)* &
                                         (1.-exp((iLevel - 1)*3353.*(1./tte - 1./ttn)))
           enddo
 
@@ -911,8 +921,8 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 
   dv2 = 0.0
   do iDir = 1, 3
-    dv2 = dv2 + (IVelocity(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir, iBlock) &
-                 - Velocity(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iDir, iBlock))**2
+    dv2 = dv2 + (IVelocity(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock) &
+                 - Velocity(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iDir, iBlock))**2
   enddo
 
   ! Changed this to use the ion-neutral collision frequencies defined in
@@ -927,23 +937,23 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
     do iIon = 1, nIons - 1
 
       Qinc_t = Qinc_t + &
-               IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iBlock)* &
+               IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iBlock)* &
                MassI(iIon)* &
-               IonCollisions(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iSpecies)* &
+               IonCollisions(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iSpecies, iBlock)* &
                (3.*Boltzmanns_Constant*(tn - ti))/ &
                (MassI(iIon) + Mass(iSpecies))
 
       Qinc_tp = Qinc_tp + &
-                IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iBlock)* &
+                IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iBlock)* &
                 MassI(iO_4SP_)* &
-                IonCollisions(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iSpecies)* &
+                IonCollisions(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iSpecies, iBlock)* &
                 (3.*Boltzmanns_Constant)/ &
                 (MassI(iIon) + Mass(iSpecies))
 
       Qinc_v = Qinc_v + &
-               IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iBlock)* &
+               IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iBlock)* &
                MassI(iIon)* &
-               IonCollisions(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iSpecies)* &
+               IonCollisions(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iSpecies, iBlock)* &
                MassI(iSpecies)* &
                dv2/ &
                (MassI(iIon) + Mass(iSpecies))
@@ -953,9 +963,9 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
       ! the only thing that changes is the neutral mass to ion mass:
 
       Qnic_v = Qnic_v + &
-               IDensityS(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iBlock)* &
+               IDensityS(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iBlock)* &
                MassI(iIon)*MassI(iIon)* &
-               IonCollisions(0:nLons + 1, 0:nLats + 1, 0:nAlts + 1, iIon, iSpecies)* &
+               IonCollisions(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, iIon, iSpecies, iBlock)* &
                dv2/ &
                (MassI(iIon) + Mass(iSpecies))
 
@@ -1027,21 +1037,22 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
   Qnic_t = -Qinc_t
 
 !!! Thermal Conduction Perpendicular to Magnetic Field Lines
-  cos2dip = 1.-(B0(1:nLons, 1:nLats, 0:nAlts + 1, iUp_, iBlock) &
-                /B0(1:nLons, 1:nLats, 0:nAlts + 1, iMag_, iBlock))**2
-  magh2 = B0(1:nLons, 1:nLats, 0:nAlts + 1, iEast_, iBlock)**2 &
-          + B0(1:nLons, 1:nLats, 0:nAlts + 1, iNorth_, iBlock)**2
-  cos2dec = B0(1:nLons, 1:nLats, 0:nAlts + 1, iNorth_, iBlock)**2/magh2
-  sin2dec = B0(1:nLons, 1:nLats, 0:nAlts + 1, iEast_, iBlock)**2/magh2
-  sindec = B0(1:nLons, 1:nLats, 0:nAlts + 1, iEast_, iBlock)/magh2**0.5
-  cosdec = B0(1:nLons, 1:nLats, 0:nAlts + 1, iNorth_, iBlock)/magh2**0.5
-  dLat = Latitude(1, iBlock) - Latitude(0, iBlock)
-  dLon = Longitude(1, iBlock) - Longitude(0, iBlock)
+  cos2dip = 1.-(B0(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock) &
+                /B0(0:nAlts + 1, 1:nLons, 1:nLats, iMag_, iBlock))**2
+  magh2 = B0(0:nAlts + 1, 1:nLons, 1:nLats, iEast_, iBlock)**2 &
+          + B0(0:nAlts + 1, 1:nLons, 1:nLats, iNorth_, iBlock)**2
+  cos2dec = B0(0:nAlts + 1, 1:nLons, 1:nLats, iNorth_, iBlock)**2/magh2
+  sin2dec = B0(0:nAlts + 1, 1:nLons, 1:nLats, iEast_, iBlock)**2/magh2
+  sindec = B0(0:nAlts + 1, 1:nLons, 1:nLats, iEast_, iBlock)/magh2**0.5
+  cosdec = B0(0:nAlts + 1, 1:nLons, 1:nLats, iNorth_, iBlock)/magh2**0.5
+  ! The (theta, phi) stencil below is the rlonlat grid's (uniform cells)
+  dLat = CoordK_GB(1, iBlock) - CoordK_GB(0, iBlock)
+  dLon = CoordJ_GB(1, iBlock) - CoordJ_GB(0, iBlock)
 
   ! Electron Conductivity
-  lame = 7.7e5*te**2.5/(1 + 3.22e4*te**2/ne*nn*1.e-16)
+  lame(:, :, :, iBlock) = 7.7e5*te**2.5/(1 + 3.22e4*te**2/ne*nn*1.e-16)
   !Unit: eV cm-1 from Schunk and Nagy Page 147 eq 5.146
-  lame = lame*1.602e-19*100                      !Unit: J m-1
+  lame(:, :, :, iBlock) = lame(:, :, :, iBlock)*1.602e-19*100                      !Unit: J m-1
 
   ! Ion Conductivity
   lam_op = 3.1e4*ti**2.5/Ao**0.5 &
@@ -1083,12 +1094,14 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
               + nn2p/nnp*(An2/(An + An2))**0.5*(3*An**2 + 1.6*An*An2 + 1.3*An2**2)/(An2 + An)**2 &
               + nnop/nnp*(Ano/(An + Ano))**0.5*(3*An**2 + 1.6*An*Ano + 1.3*Ano**2)/(Ano + An)**2 &
               ))
-  lami = (nop*lam_op + no2p*lam_o2p + nnop*lam_nop + nn2p*lam_n2p + nnp*lam_np) &
+  lami(:, :, :, iBlock) = (nop*lam_op + no2p*lam_o2p + nnop*lam_nop + nn2p*lam_n2p + nnp*lam_np) &
          /(nop + no2p + nnop + nn2p + nnp)*1.602e-19*100                      !Unit: J m-1
 
   do iLat = 1, nLats
-    sintheta(:, iLat) = sin(PI/2.-Latitude(iLat, iBlock))
-    costheta(:, iLat) = cos(PI/2.-Latitude(iLat, iBlock))
+    do iLon = 1, nLons
+      sintheta(iLon, iLat) = sin(PI/2.-Latitude_GB(iLon, iLat, iBlock))
+      costheta(iLon, iLat) = cos(PI/2.-Latitude_GB(iLon, iLat, iBlock))
+    enddo
   enddo
   where (sintheta .LT. 0.1 .AND. sintheta .GE. 0.0) sintheta = 0.1
   where (sintheta .GT. -0.1 .AND. sintheta .LE. 0.0) sintheta = -0.1
@@ -1100,34 +1113,44 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
   Qeconhp = 0.0
   Qiconhp = 0.0
 
+  ! The horizontal part of the conduction along the field lines.
+  ! Generic operators (and so the cubed sphere): the finite volume form of
+  ! ModGitmHorizOps, from the per-cell metric. Legacy (and 1D): GITM's
+  ! original (theta, phi) stencil below, unchanged.
+  if (UseGenericOps .and. .not. Is1D) then
+    call horiz_field_conduction(iBlock, lame(:, :, :, iBlock), te_con, &
+                                Qeconhm, Qeconhp)
+    call horiz_field_conduction(iBlock, lami(:, :, :, iBlock), ti_con, &
+                                Qiconhm, Qiconhp)
+  else
   do iAlt = 0, nAlts + 1
     dtedphe = 0.0
     dtidphe = 0.0
-    dtedphe(0:nLons + 1, 0:nLats + 1) = (te_con(1:nLons + 2, 0:nLats + 1, iAlt) &
-                                         - te_con(-1:nLons, 0:nLats + 1, iAlt))/2./dLon
-    dtidphe(0:nLons + 1, 0:nLats + 1) = (ti_con(1:nLons + 2, 0:nLats + 1, iAlt) &
-                                         - ti_con(-1:nLons, 0:nLats + 1, iAlt))/2./dLon
+    dtedphe(0:nLons + 1, 0:nLats + 1) = (te_con(iAlt, 1:nLons + 2, 0:nLats + 1) &
+                                         - te_con(iAlt, -1:nLons, 0:nLats + 1))/2./dLon
+    dtidphe(0:nLons + 1, 0:nLats + 1) = (ti_con(iAlt, 1:nLons + 2, 0:nLats + 1) &
+                                         - ti_con(iAlt, -1:nLons, 0:nLats + 1))/2./dLon
 
     dtedtheta = 0.0
     dtidtheta = 0.0
-    dtedtheta(0:nLons + 1, 0:nLats + 1) = (te_con(0:nLons + 1, 1:nLats + 2, iAlt) &
-                                           - te_con(0:nLons + 1, -1:nLats, iAlt))/2./dLat
-    dtidtheta(0:nLons + 1, 0:nLats + 1) = (ti_con(0:nLons + 1, 1:nLats + 2, iAlt) &
-                                           - ti_con(0:nLons + 1, -1:nLats, iAlt))/2./dLat
+    dtedtheta(0:nLons + 1, 0:nLats + 1) = (te_con(iAlt, 0:nLons + 1, 1:nLats + 2) &
+                                           - te_con(iAlt, 0:nLons + 1, -1:nLats))/2./dLat
+    dtidtheta(0:nLons + 1, 0:nLats + 1) = (ti_con(iAlt, 0:nLons + 1, 1:nLats + 2) &
+                                           - ti_con(iAlt, 0:nLons + 1, -1:nLats))/2./dLat
 
     dledphe = 0.0
     dlidphe = 0.0
-    dledphe(1:nLons, 1:nLats) = (lame(2:nLons + 1, 1:nLats, iAlt) &
-                                 - lame(0:nLons - 1, 1:nLats, iAlt))/2./dLon
-    dlidphe(1:nLons, 1:nLats) = (lami(2:nLons + 1, 1:nLats, iAlt) &
-                                 - lami(0:nLons - 1, 1:nLats, iAlt))/2./dLon
+    dledphe(1:nLons, 1:nLats) = (lame(iAlt, 2:nLons + 1, 1:nLats, iBlock) &
+                                 - lame(iAlt, 0:nLons - 1, 1:nLats, iBlock))/2./dLon
+    dlidphe(1:nLons, 1:nLats) = (lami(iAlt, 2:nLons + 1, 1:nLats, iBlock) &
+                                 - lami(iAlt, 0:nLons - 1, 1:nLats, iBlock))/2./dLon
 
     dledtheta = 0.0
     dlidtheta = 0.0
-    dledtheta(1:nLons, 1:nLats) = (lame(1:nLons, 2:nLats + 1, iAlt) &
-                                   - lame(1:nLons, 0:nLats - 1, iAlt))/2./dLat
-    dlidtheta(1:nLons, 1:nLats) = (lami(1:nLons, 2:nLats + 1, iAlt) &
-                                   - lami(1:nLons, 0:nLats - 1, iAlt))/2./dLat
+    dledtheta(1:nLons, 1:nLats) = (lame(iAlt, 1:nLons, 2:nLats + 1, iBlock) &
+                                   - lame(iAlt, 1:nLons, 0:nLats - 1, iBlock))/2./dLat
+    dlidtheta(1:nLons, 1:nLats) = (lami(iAlt, 1:nLons, 2:nLats + 1, iBlock) &
+                                   - lami(iAlt, 1:nLons, 0:nLats - 1, iBlock))/2./dLat
 
     ! Qeconh(:,:,iAlt) = lame(:,:,iAlt) * cos2dip(:,:,iAlt) &
 ! / (6.37e6 + alts(:,:,iAlt))**2 * (cos2dec(:,:,iAlt) &
@@ -1141,56 +1164,56 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
     !      - sindec(:,:,iAlt)*cosdec(:,:,iAlt)/sintheta**2*costheta * dtedphe(1:nLons,1:nLats) &
     !      )
 
-    Qeconhm(1:nLons, 1:nLats, iAlt) = &
-      lame(1:nLons, 1:nLats, iAlt)*cos2dip(1:nLons, 1:nLats, iAlt) &
-      /(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-      *(cos2dec(1:nLons, 1:nlats, iAlt) &
-        *(te_con(1:nLons, 2:nLats + 1, iAlt) + te_con(1:nLons, 0:nLats - 1, iAlt))/dLat**2 &
-        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta &
-        *(te_con(2:nLons + 1, 1:nLats, iAlt) + te_con(0:nLons - 1, 1:nLats, iAlt))/dLon**2 &
-        + 2*sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt)/sintheta &
+    Qeconhm(iAlt, 1:nLons, 1:nLats) = &
+      lame(iAlt, 1:nLons, 1:nLats, iBlock)*cos2dip(iAlt, 1:nLons, 1:nLats) &
+      /(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+      *(cos2dec(iAlt, 1:nLons, 1:nlats) &
+        *(te_con(iAlt, 1:nLons, 2:nLats + 1) + te_con(iAlt, 1:nLons, 0:nLats - 1))/dLat**2 &
+        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta &
+        *(te_con(iAlt, 2:nLons + 1, 1:nLats) + te_con(iAlt, 0:nLons - 1, 1:nLats))/dLon**2 &
+        + 2*sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats)/sintheta &
         *(dtedphe(1:nLons, 2:nLats + 1) - dtedphe(1:nLons, 0:nLats - 1))/2./dLat &
-        - sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt)/sintheta**2 &
+        - sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats)/sintheta**2 &
         *costheta*dtedphe(1:nLons, 1:nLats)) &
           !!!!! Gradient in lambda !!!!!!
-      + cos2dip(1:nLons, 1:nLats, iAlt)/(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-      *(cos2dec(1:nLons, 1:nLats, iAlt)*dtedtheta(1:nLons, 1:nLats)*dledtheta(1:nLons, 1:nLats) &
-        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta &
+      + cos2dip(iAlt, 1:nLons, 1:nLats)/(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+      *(cos2dec(iAlt, 1:nLons, 1:nLats)*dtedtheta(1:nLons, 1:nLats)*dledtheta(1:nLons, 1:nLats) &
+        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta &
         *dtedphe(1:nLons, 1:nLats)*dledphe(1:nLons, 1:nLats) &
-        + sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt)/sintheta &
+        + sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats)/sintheta &
         *(dtedtheta(1:nLons, 1:nLats)*dledphe(1:nLons, 1:nLats) &
-          + dtedtheta(1:nLons, 1:nLats)*dledphe(1:nLons, 1:nLats)))
+          + dtedphe(1:nLons, 1:nLats)*dledtheta(1:nLons, 1:nLats)))
 
-    Qeconhp(1:nLons, 1:nLats, iAlt) = 2.*lame(1:nLons, 1:nLats, iAlt)*cos2dip(1:nLons, 1:nLats, iAlt) &
-                                      /(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-                                      *(cos2dec(1:nLons, 1:nLats, iAlt)/dLat**2 &
-                                        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta/dLon**2)
+    Qeconhp(iAlt, 1:nLons, 1:nLats) = 2.*lame(iAlt, 1:nLons, 1:nLats, iBlock)*cos2dip(iAlt, 1:nLons, 1:nLats) &
+                                      /(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+                                      *(cos2dec(iAlt, 1:nLons, 1:nLats)/dLat**2 &
+                                        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta/dLon**2)
 
-    Qiconhm(1:nLons, 1:nLats, iAlt) = &
-      lami(1:nLons, 1:nLats, iAlt)*cos2dip(1:nLons, 1:nLats, iAlt) &
-      /(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-      *(cos2dec(1:nLons, 1:nLats, iAlt) &
-        *(ti_con(1:nLons, 2:nLats + 1, iAlt) + ti_con(1:nLons, 0:nLats - 1, iAlt))/dLat**2 &
-        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta &
-        *(ti_con(2:nLons + 1, 1:nLats, iAlt) + ti_con(0:nLons - 1, 1:nLats, iAlt))/dLon**2 &
-        + 2*sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt)/sintheta &
+    Qiconhm(iAlt, 1:nLons, 1:nLats) = &
+      lami(iAlt, 1:nLons, 1:nLats, iBlock)*cos2dip(iAlt, 1:nLons, 1:nLats) &
+      /(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+      *(cos2dec(iAlt, 1:nLons, 1:nLats) &
+        *(ti_con(iAlt, 1:nLons, 2:nLats + 1) + ti_con(iAlt, 1:nLons, 0:nLats - 1))/dLat**2 &
+        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta &
+        *(ti_con(iAlt, 2:nLons + 1, 1:nLats) + ti_con(iAlt, 0:nLons - 1, 1:nLats))/dLon**2 &
+        + 2*sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats)/sintheta &
         *(dtidphe(1:nLons, 2:nLats + 1) - dtidphe(1:nLons, 0:nLats - 1))/2./dLat &
-        - sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt) &
+        - sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats) &
         /sintheta**2*costheta*dtidphe(1:nLons, 1:nLats)) &
           !!!!! Gradient in lambda !!!!!!
-      + cos2dip(1:nLons, 1:nLats, iAlt)/(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-      *(cos2dec(1:nLons, 1:nLats, iAlt)*dtidtheta(1:nLons, 1:nLats)*dlidtheta(1:nLons, 1:nLats) &
-        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta &
+      + cos2dip(iAlt, 1:nLons, 1:nLats)/(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+      *(cos2dec(iAlt, 1:nLons, 1:nLats)*dtidtheta(1:nLons, 1:nLats)*dlidtheta(1:nLons, 1:nLats) &
+        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta &
         *dtidphe(1:nLons, 1:nLats)*dlidphe(1:nLons, 1:nLats) &
-        + sindec(1:nLons, 1:nLats, iAlt)*cosdec(1:nLons, 1:nLats, iAlt)/sintheta &
+        + sindec(iAlt, 1:nLons, 1:nLats)*cosdec(iAlt, 1:nLons, 1:nLats)/sintheta &
         *(dtidtheta(1:nLons, 1:nLats)*dlidphe(1:nLons, 1:nLats) &
-          + dtidtheta(1:nLons, 1:nLats)*dlidphe(1:nLons, 1:nLats)))
+          + dtidphe(1:nLons, 1:nLats)*dlidtheta(1:nLons, 1:nLats)))
 
-    Qiconhp(1:nLons, 1:nLats, iAlt) = &
-      2.*lami(1:nLons, 1:nLats, iAlt)*cos2dip(1:nLons, 1:nLats, iAlt) &
-      /(6.37e6 + alts(1:nLons, 1:nLats, iAlt))**2 &
-      *(cos2dec(1:nLons, 1:nLats, iAlt)/dLat**2 &
-        + sin2dec(1:nLons, 1:nLats, iAlt)/sin2theta/dLon**2)
+    Qiconhp(iAlt, 1:nLons, 1:nLats) = &
+      2.*lami(iAlt, 1:nLons, 1:nLats, iBlock)*cos2dip(iAlt, 1:nLons, 1:nLats) &
+      /(6.37e6 + alts(iAlt, 1:nLons, 1:nLats))**2 &
+      *(cos2dec(iAlt, 1:nLons, 1:nLats)/dLat**2 &
+        + sin2dec(iAlt, 1:nLons, 1:nLats)/sin2theta/dLon**2)
 
     ! Qiconh(1:nLons,1:nLats,iAlt) = lami(1:nLons,1:nLats,iAlt) * cos2dip(1:nLons,1:nLats,iAlt) &
     ! / (6.37e6 + alts(1:nLons,1:nLats,iAlt))**2 * (cos2dec(1:nLons,1:nLats,iAlt) &
@@ -1200,39 +1223,45 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
     !      * (ti_con(2:nLons+1,1:nLats,iAlt) + ti_con(0:nLons-1,1:nLats,iAlt) &
 ! - 2*ti_con(1:nLons,1:nLats,iAlt)) / dLon**2 )
   enddo
+  endif ! UseGenericOps
 
-  JouleHeating2d = 0.0
-  HeatTransfer2d = 0.0
+  JouleHeating2d(:, :, iBlock) = 0.0
+  HeatTransfer2d(:, :, iBlock) = 0.0
 
   if (UseJouleHeating .and. UseIonDrag) then
 
-    JouleHeating = (Qnic_t(1:nLons, 1:nLats, 1:nAlts) + Qnic_v(1:nLons, 1:nLats, 1:nAlts))/ &
-                   TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-                   cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+    JouleHeating(:, :, :, iBlock) = (Qnic_t(1:nAlts, 1:nLons, 1:nLats) + Qnic_v(1:nAlts, 1:nLons, 1:nLats))/ &
+                   TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+                   cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
     ! This is the old approximation:
     !     JouleHeating = (Qnic_v(1:nLons,1:nLats,1:nAlts) * 2.)/ &
     !          TempUnit(1:nLons,1:nLats,1:nAlts) / &
     !          cp(1:nLons,1:nLats,1:nAlts,iBlock) / Rho(1:nLons,1:nLats,1:nAlts,iBlock)
 
-    do iAlt = 1, nAlts
-      JouleHeating2d(1:nLons, 1:nLats) = &
-        JouleHeating2d(1:nLons, 1:nLats) + &
-        Qnic_v(1:nLons, 1:nLats, iAlt)*dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
-      HeatTransfer2d(1:nLons, 1:nLats) = &
-        HeatTransfer2d(1:nLons, 1:nLats) + &
-        Qnic_t(1:nLons, 1:nLats, iAlt)*dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+    ! Column integrals, alt innermost (same summation order per column)
+    do iLat = 1, nLats
+      do iLon = 1, nLons
+        do iAlt = 1, nAlts
+          JouleHeating2d(iLon, iLat, iBlock) = &
+            JouleHeating2d(iLon, iLat, iBlock) + &
+            Qnic_v(iAlt, iLon, iLat)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+          HeatTransfer2d(iLon, iLat, iBlock) = &
+            HeatTransfer2d(iLon, iLat, iBlock) + &
+            Qnic_t(iAlt, iLon, iLat)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
   else
 
-    JouleHeating = 0.0
+    JouleHeating(:, :, :, iBlock) = 0.0
 
   endif
 
-  ElectronHeating = -Qenc(1:nLons, 1:nLats, 1:nAlts)/ &
-                    TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-                    cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  ElectronHeating(:, :, :, iBlock) = -Qenc(1:nAlts, 1:nLons, 1:nLats)/ &
+                    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+                    cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
 !!!!!!  Qaurora = 0.0
 !  Qeconhp = 0.
@@ -1240,33 +1269,33 @@ subroutine calc_electron_ion_sources(iBlock) !,eHeatingp,iHeatingp,eHeatingm,iHe
 !  Qeconhm = 0.
 !  Qiconhm = 0.
 
-  eHeatingm = Qphe + Qencm + Qeicm + Qrotm + Qf + Qexc + Qvib_o2 + Qvib_n2 &
+  eHeatingm(:, :, :, iBlock) = Qphe + Qencm + Qeicm + Qrotm + Qf + Qexc + Qvib_o2 + Qvib_n2 &
               + Qaurora + QprecipIon + Qenc_v + Qeic_v &
               + Qeconhm
-  eHeatingp = Qencp + Qeicp + Qrotp + Qeconhp
-  iHeatingm = Qiecm + Qinc_tm + Qinc_v + Qiconhm
-  iHeatingm(1:nLons, 1:nLats, 1:nAlts) = iHeatingm(1:nLons, 1:nLats, 1:nAlts) &
-                                         + ChemicalHeatingRateIon
-  iHeatingp = Qiecp + Qinc_tp + Qiconhp
-  iHeating = Qeic + Qinc_t + Qinc_v
+  eHeatingp(:, :, :, iBlock) = Qencp + Qeicp + Qrotp + Qeconhp
+  iHeatingm(:, :, :, iBlock) = Qiecm + Qinc_tm + Qinc_v + Qiconhm
+  iHeatingm(1:nAlts, 1:nLons, 1:nLats, iBlock) = iHeatingm(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+                                         + ChemicalHeatingRateIon(:, :, :, iBlock)
+  iHeatingp(:, :, :, iBlock) = Qiecp + Qinc_tp + Qiconhp
+  iHeating(:, :, :, iBlock) = Qeic + Qinc_t + Qinc_v
 
   if (DoCheckForNans) then
     do iLon = 1, nLons
       do iLat = 1, nLats
         do iAlt = 1, nAlts
-          if (ieee_is_nan(qphe(iLon, iLat, iAlt))) call stop_gitm('qphe')
-          if (ieee_is_nan(Qencm(iLon, iLat, iAlt))) call stop_gitm('Qencm')
-          if (ieee_is_nan(Qeicm(iLon, iLat, iAlt))) call stop_gitm('Qeicm')
-          if (ieee_is_nan(Qrotm(iLon, iLat, iAlt))) call stop_gitm('Qrotm')
-          if (ieee_is_nan(Qf(iLon, iLat, iAlt))) call stop_gitm('Qf')
-          if (ieee_is_nan(Qexc(iLon, iLat, iAlt))) call stop_gitm('Qexc')
-          if (ieee_is_nan(Qvib_o2(iLon, iLat, iAlt))) call stop_gitm('Qvib_o2')
-          if (ieee_is_nan(Qvib_n2(iLon, iLat, iAlt))) call stop_gitm('Qvib_n2')
-          if (ieee_is_nan(Qaurora(iLon, iLat, iAlt))) call stop_gitm('Qaurora')
-          if (ieee_is_nan(QprecipIon(iLon, iLat, iAlt))) call stop_gitm('QprecipIon')
-          if (ieee_is_nan(Qenc_v(iLon, iLat, iAlt))) call stop_gitm('Qenc_v')
-          if (ieee_is_nan(Qeic_v(iLon, iLat, iAlt))) call stop_gitm('Qeic_v')
-          if (ieee_is_nan(Qeconhm(iLon, iLat, iAlt))) call stop_gitm('Qeconhm')
+          if (ieee_is_nan(qphe(iAlt, iLon, iLat))) call stop_gitm('qphe')
+          if (ieee_is_nan(Qencm(iAlt, iLon, iLat))) call stop_gitm('Qencm')
+          if (ieee_is_nan(Qeicm(iAlt, iLon, iLat))) call stop_gitm('Qeicm')
+          if (ieee_is_nan(Qrotm(iAlt, iLon, iLat))) call stop_gitm('Qrotm')
+          if (ieee_is_nan(Qf(iAlt, iLon, iLat))) call stop_gitm('Qf')
+          if (ieee_is_nan(Qexc(iAlt, iLon, iLat))) call stop_gitm('Qexc')
+          if (ieee_is_nan(Qvib_o2(iAlt, iLon, iLat))) call stop_gitm('Qvib_o2')
+          if (ieee_is_nan(Qvib_n2(iAlt, iLon, iLat))) call stop_gitm('Qvib_n2')
+          if (ieee_is_nan(Qaurora(iAlt, iLon, iLat))) call stop_gitm('Qaurora')
+          if (ieee_is_nan(QprecipIon(iAlt, iLon, iLat))) call stop_gitm('QprecipIon')
+          if (ieee_is_nan(Qenc_v(iAlt, iLon, iLat))) call stop_gitm('Qenc_v')
+          if (ieee_is_nan(Qeic_v(iAlt, iLon, iLat))) call stop_gitm('Qeic_v')
+          if (ieee_is_nan(Qeconhm(iAlt, iLon, iLat))) call stop_gitm('Qeconhm')
         enddo
       enddo
     enddo

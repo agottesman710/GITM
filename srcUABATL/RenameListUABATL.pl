@@ -1,0 +1,21 @@
+# Rename table for vendoring srcBATL into GITM srcUABATL: module names only.
+%newname=(
+  BATL_amr                    => UABATL_amr,
+  BATL_amr_criteria           => UABATL_amr_criteria,
+  BATL_geometry               => UABATL_geometry,
+  BATL_grid                   => UABATL_grid,
+  BATL_high_order             => UABATL_high_order,
+  BATL_interpolate_amr        => UABATL_interpolate_amr,
+  BATL_lib                    => UABATL_lib,
+  BATL_mpi                    => UABATL_mpi,
+  BATL_particles              => UABATL_particles,
+  BATL_pass_cell              => UABATL_pass_cell,
+  BATL_pass_cell_gpu_parallel => UABATL_pass_cell_gpu_parallel,
+  BATL_pass_face              => UABATL_pass_face,
+  BATL_pass_face_field        => UABATL_pass_face_field,
+  BATL_pass_node              => UABATL_pass_node,
+  BATL_region                 => UABATL_region,
+  BATL_size                   => UABATL_size,
+  BATL_test                   => UABATL_test,
+  BATL_tree                   => UABATL_tree,
+);

@@ -6,6 +6,7 @@ subroutine read_inputs(cFile)
   use ModGITM
   use ModInputs
   use ModMpi
+  use ModReadParam, only: read_file, read_init, read_text, n_line_read
   implicit none
 
   character(len=*), intent(in) :: cFile
@@ -13,6 +14,27 @@ subroutine read_inputs(cFile)
   character(len=iCharLen_) :: line
   logical :: IsThere
   integer :: iError, i
+
+  if (.not. IsFramework) then
+    ! Standalone: read through share's ModReadParam (handles #INCLUDE) so
+    ! that BATL's parameter readers see the same text (see set_inputs).
+    call report("Reading Inputs", 0)
+    inquire(file=cFile, EXIST=IsThere)
+    if (.not. IsThere) &
+      call stop_gitm(trim(cFile)//" cannot be found by read_inputs")
+    call read_file(cFile, iCommGITM)
+    nLineReadParam = n_line_read()
+    if (nLineReadParam + 1 > nInputMaxLines) &
+      call stop_gitm("Too many lines of input in read_inputs")
+    call read_init(iLineIn=0, nLineIn=nLineReadParam)
+    iLineOffsetReadParam = 0
+    cInputText = ''
+    call read_text(cInputText)
+    ! read_file drops #END and what follows it
+    cInputText(nLineReadParam + 1) = "#END"
+    nInputLines = nLineReadParam + 2
+    RETURN
+  endif
 
   if (iProc == 0) then
 

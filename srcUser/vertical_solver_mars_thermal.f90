@@ -325,11 +325,11 @@ subroutine advance_vertical_1stage( &
                     + Dt*DiffTemp(iAlt) &
                     + Dt*StressHeating(iAlt)
 
-    userdata1D(1, 1, ialt, 2) = -Dt*(Vel_GD(iAlt, iUp_)*GradTemp(iAlt))
-    userdata1D(1, 1, ialt, 3) = -Dt*(Gamma_1d(iAlt) - 1.0)*( &
+    userdata1D(ialt, 1, 1, 2) = -Dt*(Vel_GD(iAlt, iUp_)*GradTemp(iAlt))
+    userdata1D(ialt, 1, 1, 3) = -Dt*(Gamma_1d(iAlt) - 1.0)*( &
                                 Temp(iAlt)*DivVel(iAlt))
-    userdata1D(1, 1, ialt, 4) = Dt*DiffTemp(iAlt)
-    userdata1D(1, 1, ialt, 5) = Dt*StressHeating(iAlt)
+    userdata1D(ialt, 1, 1, 4) = Dt*DiffTemp(iAlt)
+    userdata1D(ialt, 1, 1, 5) = Dt*StressHeating(iAlt)
 
 !        NewTemp(iAlt)   = NewTemp(iAlt) + &
 !             Dt*Vel_GD(iAlt,iUp_)* &

@@ -20,12 +20,26 @@ subroutine euv_ionization_heat(iBlock)
   integer :: iRxn
   real, dimension(nLons, nLats) :: Tau, Intensity
 
-  logical :: IsFirstTime(nBlocksMax) = .true.
+  logical, allocatable, save :: IsFirstTime(:)  ! (nBlocksMax), .true. at first
+  ! Blocks created by AMR (iNewGrid changed) are recomputed at once
+  logical, allocatable, save :: DoRefresh_B(:)  ! (nBlocksMax)
+  integer :: iLastGrid = 0
 
   real :: NeutralDensity(nLons, nLats, nSpeciesTotal)
   real :: ChapmanLittle(nLons, nLats, nSpecies)
   real :: EHeat(nLons, nLats)
-  real :: nEuvHeating(nLons, nLats, nAlts), neEuvHeating(nLons, nLats, nAlts)
+  real :: nEuvHeating(nAlts, nLons, nLats), neEuvHeating(nAlts, nLons, nLats)
+
+  if (.not. allocated(IsFirstTime)) then
+    allocate(IsFirstTime(nBlocksMax), DoRefresh_B(nBlocksMax))
+    IsFirstTime = .true.
+    DoRefresh_B = .false.
+  endif
+
+  if (iLastGrid /= iNewGrid) then
+    DoRefresh_B = .true.
+    iLastGrid = iNewGrid
+  endif
 
   if (IsFirstTime(iBlock)) then
 
@@ -38,14 +52,15 @@ subroutine euv_ionization_heat(iBlock)
 
   else
     if (floor((tSimulation - dT)/dTEUV) == &
-        floor(tSimulation/dTEUV)) return
+        floor(tSimulation/dTEUV) .and. .not. DoRefresh_B(iBlock)) return
   endif
+  DoRefresh_B(iBlock) = .false.
 
   call report("euv_ionization_heat", 2)
   call start_timing("euv_ionization_heat")
   call chapman_integrals(iBlock)
 
-  EuvIonRate = 0.0
+  EuvIonRate(:, :, :, iBlock) = 0.0
   EuvHeating(:, :, :, iBlock) = 0.0
   PhotoElectronHeating(:, :, :, iBlock) = 0.0
   eEuvHeating(:, :, :, iBlock) = 0.0
@@ -56,8 +71,8 @@ subroutine euv_ionization_heat(iBlock)
 
   do iAlt = 1, nAlts
 
-    NeutralDensity = NDensityS(1:nLons, 1:nLats, iAlt, 1:nSpeciesTotal, iBlock)
-    ChapmanLittle = Chapman(:, :, iAlt, 1:nSpecies, iBlock)
+    NeutralDensity = NDensityS(iAlt, 1:nLons, 1:nLats, 1:nSpeciesTotal, iBlock)
+    ChapmanLittle = Chapman(iAlt, :, :, 1:nSpecies, iBlock)
     EHeat = 0.0
 
     do iWave = 1, Num_WaveLengths_High
@@ -75,19 +90,19 @@ subroutine euv_ionization_heat(iBlock)
         ! If we have an ionization cross section, use it with the
         ! appropriate neutral density, otherwise, there is no ionization
         if (iNeutral > 0) then
-          EuvIonRateS(:, :, iAlt, iIon, iBlock) = &
-            EuvIonRateS(:, :, iAlt, iIon, iBlock) + &
+          EuvIonRateS(iAlt, :, :, iIon, iBlock) = &
+            EuvIonRateS(iAlt, :, :, iIon, iBlock) + &
             Intensity*PhotoIon(iWave, iIon)* &
             NeutralDensity(:, :, iNeutral)* &
             (1.0 + PhotoElecIon(iWave, iIon))
         else
-          EuvIonRateS(:, :, iAlt, iIon, iBlock) = 0.0
+          EuvIonRateS(iAlt, :, :, iIon, iBlock) = 0.0
         endif
       enddo
 
       do iSpecies = 1, nSpecies
-        EuvDissRateS(:, :, iAlt, iSpecies, iBlock) = &
-          EuvDissRateS(:, :, iAlt, iSpecies, iBlock) + &
+        EuvDissRateS(iAlt, :, :, iSpecies, iBlock) = &
+          EuvDissRateS(iAlt, :, :, iSpecies, iBlock) + &
           Intensity*PhotoDis(iWave, iSpecies)* &
           NeutralDensity(:, :, iSpecies)* &
           (1.0 + PhotoElecDiss(iWave, iSpecies))
@@ -101,15 +116,15 @@ subroutine euv_ionization_heat(iBlock)
 
     enddo
 
-    EuvHeating(:, :, iAlt, iBlock) = EHeat*HeatingEfficiency_CB(:, :, iAlt, iBlock)
-    eEuvHeating(:, :, iAlt, iBlock) = EHeat*eHeatingEfficiency_CB(:, :, iAlt, iBlock)
+    EuvHeating(iAlt, :, :, iBlock) = EHeat*HeatingEfficiency_CB(iAlt, :, :, iBlock)
+    eEuvHeating(iAlt, :, :, iBlock) = EHeat*eHeatingEfficiency_CB(iAlt, :, :, iBlock)
 
     ! Why this? Is this for Mars or Venus or something?
     !do ilon = 1, nlons
     !   do ilat =1 ,nlats
-    !      if (Altitude_GB(iLon,iLat,iAlt,iBlock) .lt. 80000.0) then
-    !         EUVHeating(iLon,iLat,iAlt,iBlock) =0.0
-    !         eEUVHeating(iLon,iLat,iAlt,iBlock) =0.0
+    !      if (Altitude_GB(iAlt, iLon, iLat, iBlock) .lt. 80000.0) then
+    !         EUVHeating(iAlt, iLon, iLat, iBlock) =0.0
+    !         eEUVHeating(iAlt, iLon, iLat, iBlock) =0.0
     !      endif
     !   enddo
     !enddo
@@ -119,9 +134,10 @@ subroutine euv_ionization_heat(iBlock)
   if (IncludeEclipse) call calc_eclipse_effects
   if (IsEarth) call night_euv_ionization
 
-  EuvIonRateS = EuvIonRateS + nEuvIonRateS
-  EuvHeating(:, :, :, iBlock) = EuvHeating(:, :, 1:nAlts, iBlock) + nEuvHeating
-  eEuvHeating(:, :, :, iBlock) = eEuvHeating(:, :, 1:nAlts, iBlock) + neEuvHeating
+  EuvIonRateS(:, :, :, :, iBlock) = EuvIonRateS(:, :, :, :, iBlock) + &
+                                     nEuvIonRateS(:, :, :, :, iBlock)
+  EuvHeating(:, :, :, iBlock) = EuvHeating(1:nAlts, :, :, iBlock) + nEuvHeating
+  eEuvHeating(:, :, :, iBlock) = eEuvHeating(1:nAlts, :, :, iBlock) + neEuvHeating
 
   !\
   ! Zero out EuvHeating if specified not to use it.
@@ -129,28 +145,28 @@ subroutine euv_ionization_heat(iBlock)
 
   if (UseSolarHeating) then
 
-    EuvHeating2d = 0.0
+    EuvHeating2d(:, :, iBlock) = 0.0
 
     do iAlt = 1, nAlts
 
-      EuvHeating2d(1:nLons, 1:nLats) = &
-        EuvHeating2d(1:nLons, 1:nLats) + &
-        EuvHeating(:, :, iAlt, iBlock)* &
-        dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+      EuvHeating2d(1:nLons, 1:nLats, iBlock) = &
+        EuvHeating2d(1:nLons, 1:nLats, iBlock) + &
+        EuvHeating(iAlt, :, :, iBlock)* &
+        dAlt_GB(iAlt, 1:nLons, 1:nLats, iBlock)
 
-      EuvHeating(:, :, iAlt, iBlock) = EuvHeating(:, :, iAlt, iBlock)/ &
-                                       Rho(1:nLons, 1:nLats, iAlt, iBlock)/ &
-                                       cp(1:nLons, 1:nLats, iAlt, iBlock)/ &
-                                       TempUnit(1:nLons, 1:nLats, iAlt)
+      EuvHeating(iAlt, :, :, iBlock) = EuvHeating(iAlt, :, :, iBlock)/ &
+                                       Rho(iAlt, 1:nLons, 1:nLats, iBlock)/ &
+                                       cp(iAlt, 1:nLons, 1:nLats, iBlock)/ &
+                                       TempUnit(iAlt, 1:nLons, 1:nLats, iBlock)
 
-      EuvTotal(:, :, iAlt, iBlock) = EuvHeating(:, :, iAlt, iBlock)* &
-                                     TempUnit(1:nLons, 1:nLats, iAlt)/ &
-                                     HeatingEfficiency_CB(:, :, iAlt, iBlock)
+      EuvTotal(iAlt, :, :, iBlock) = EuvHeating(iAlt, :, :, iBlock)* &
+                                     TempUnit(iAlt, 1:nLons, 1:nLats, iBlock)/ &
+                                     HeatingEfficiency_CB(iAlt, :, :, iBlock)
 
     enddo
 
   else
-    EuvHeating = 0.0
+    EuvHeating(:, :, :, iBlock) = 0.0
   endif
 
   call end_timing("euv_ionization_heat")
@@ -162,10 +178,11 @@ contains
   !/
 
   subroutine calc_eclipse_effects
+    use ModGitmGeometry, only: Latitude_GB
 
     real :: x, y, z, xp, yp, zp, distance, PercentDone
     real :: yPos, zPos, e
-    real :: factor(nLons, nLats, nAlts)
+    real :: factor(nAlts, nLons, nLats)
 
     Factor = 1.0
 
@@ -187,21 +204,21 @@ contains
       !   xp = x * cos(tilt) - z * sin(tilt)
       !   zp = x * sin(tilt) + z * cos(tilt)
 
-      do iLon = 1, nLons
-        do iLat = 1, nLats
+      do iLat = 1, nLats
+        do iLon = 1, nLons
           do iAlt = 1, nAlts
             ! Calculate X,Y,Z for points on Earth (in lat/localtime/alt)
             x = &
-              RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
-              cos(localtime(iLon)*pi/12.0 - pi)* &
-              cos(Latitude(iLat, iBlock))
+              RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
+              cos(LocalTime(iLon, iLat, iBlock)*pi/12.0 - pi)* &
+              cos(Latitude_GB(iLon, iLat, iBlock))
             y = &
-              RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
-              sin(localtime(iLon)*pi/12.0 - pi)* &
-              cos(Latitude(iLat, iBlock))
+              RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
+              sin(LocalTime(iLon, iLat, iBlock)*pi/12.0 - pi)* &
+              cos(Latitude_GB(iLon, iLat, iBlock))
             z = &
-              RadialDistance_GB(iLon, iLat, iAlt, iBlock)* &
-              sin(Latitude(iLat, iBlock))
+              RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
+              sin(Latitude_GB(iLon, iLat, iBlock))
 
             ! rotate around y-axis for the Earth Tilt:
             xp = x*cos(-SunDeclination) - z*sin(-SunDeclination)
@@ -220,26 +237,26 @@ contains
 
               ! Towards the edge, assume an exponential:
               e = e + EclipseExpAmp*exp(-((Distance - EclipseMaxDistance)/EclipseExpWidth)**2)
-              Factor(iLon, iLat, iAlt) = 1.0 - e
+              Factor(iAlt, iLon, iLat) = 1.0 - e
 
               ! Change the ionization rate and heating rate by the factor:
               do iIon = 1, nIons - 1
-                EuvIonRateS(iLon, iLat, iAlt, iIon, iBlock) = &
-                  EuvIonRateS(iLon, iLat, iAlt, iIon, iBlock)* &
-                  Factor(iLon, iLat, iAlt)
+                EuvIonRateS(iAlt, iLon, iLat, iIon, iBlock) = &
+                  EuvIonRateS(iAlt, iLon, iLat, iIon, iBlock)* &
+                  Factor(iAlt, iLon, iLat)
               enddo
-              EuvHeating(iLon, iLat, iAlt, iBlock) = &
-                EuvHeating(iLon, iLat, iAlt, iBlock)* &
-                Factor(iLon, iLat, iAlt)
+              EuvHeating(iAlt, iLon, iLat, iBlock) = &
+                EuvHeating(iAlt, iLon, iLat, iBlock)* &
+                Factor(iAlt, iLon, iLat)
 
-              N2PERateS(iLon, iLat, iAlt, :, iBlock) = &
-                N2PERateS(iLon, iLat, iAlt, :, iBlock)*Factor(iLon, iLat, iAlt)
-              O2PERateS(iLon, iLat, iAlt, :, iBlock) = &
-                O2PERateS(iLon, iLat, iAlt, :, iBlock)*Factor(iLon, iLat, iAlt)
-              OPERateS(iLon, iLat, iAlt, :, iBlock) = &
-                OPERateS(iLon, iLat, iAlt, :, iBlock)*Factor(iLon, iLat, iAlt)
-              CH4PERateS(iLon, iLat, iAlt, :, iBlock) = &
-                CH4PERateS(iLon, iLat, iAlt, :, iBlock)*Factor(iLon, iLat, iAlt)
+              N2PERateS(iAlt, iLon, iLat, :, iBlock) = &
+                N2PERateS(iAlt, iLon, iLat, :, iBlock)*Factor(iAlt, iLon, iLat)
+              O2PERateS(iAlt, iLon, iLat, :, iBlock) = &
+                O2PERateS(iAlt, iLon, iLat, :, iBlock)*Factor(iAlt, iLon, iLat)
+              OPERateS(iAlt, iLon, iLat, :, iBlock) = &
+                OPERateS(iAlt, iLon, iLat, :, iBlock)*Factor(iAlt, iLon, iLat)
+              CH4PERateS(iAlt, iLon, iLat, :, iBlock) = &
+                CH4PERateS(iAlt, iLon, iLat, :, iBlock)*Factor(iAlt, iLon, iLat)
 
             endif
 
@@ -259,7 +276,7 @@ contains
 
     ! Nighttime EUV Ionization
 
-    real :: night_col(nLons, nLats, nAlts, nSpecies)
+    real :: night_col(nAlts, nLons, nLats, nSpecies)
     real :: dAlts(nLons, nLats)
     real, dimension(nLons, nLats) :: nTau, nIntensity
     real :: nNeutralDensity(nLons, nLats, nSpeciesTotal)
@@ -272,7 +289,7 @@ contains
     real :: nPhotonEnergy(Num_NightWaveLens)
     real :: tempPhotonEnergy = 0.0
 
-    nEuvIonRates = 0.0
+    nEuvIonRateS(:, :, :, :, iBlock) = 0.0
     night_col = 0
 
     SZALocal = SZA(1:nLons, 1:nLats, iBlock)
@@ -334,20 +351,20 @@ contains
 
     !! Calculate Tau
     do iAlt = nAlts, 1, -1
-      nNeutralDensity = NDensityS(1:nLons, 1:nLats, iAlt, 1:nSpeciesTotal, iBlock)
-      dAlts = dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+      nNeutralDensity = NDensityS(iAlt, 1:nLons, 1:nLats, 1:nSpeciesTotal, iBlock)
+      dAlts = dAlt_GB(iAlt, 1:nLons, 1:nLats, iBlock)
 
       do iSpecies = 1, nSpecies
 
         if (iAlt .LT. nAlts) then
-          night_col(:, :, iAlt, iSpecies) = night_col(:, :, iAlt + 1, iSpecies) &
+          night_col(iAlt, :, :, iSpecies) = night_col(iAlt + 1, :, :, iSpecies) &
                                             + nNeutralDensity(:, :, iSpecies)*dAlts
         else
           ScaleHeightS = &
-            Temperature(1:nLons, 1:nLats, iAlt, iBlock) &
-            *TempUnit(1:nLons, 1:nLats, iAlt)*Boltzmanns_Constant &
-            /(-Gravity_GB(1:nLons, 1:nLats, iAlt, iBlock)*Mass(iSpecies))
-          night_col(:, :, iAlt, iSpecies) = nNeutralDensity(:, :, iSpecies) &
+            Temperature(iAlt, 1:nLons, 1:nLats, iBlock) &
+            *TempUnit(iAlt, 1:nLons, 1:nLats, iBlock)*Boltzmanns_Constant &
+            /(-Gravity_GB(iAlt, 1:nLons, 1:nLats, iBlock)*Mass(iSpecies))
+          night_col(iAlt, :, :, iSpecies) = nNeutralDensity(:, :, iSpecies) &
                                             *ScaleHeightS
         endif
 
@@ -357,13 +374,13 @@ contains
     do iAlt = 1, nAlts
       nEHeat = 0.0
       nNeutralDensity = NDensityS( &
-                        1:nLons, 1:nLats, iAlt, 1:nSpeciesTotal, iBlock)
+                        iAlt, 1:nLons, 1:nLats, 1:nSpeciesTotal, iBlock)
       do iWave = 1, Num_NightWaveLens
         nTau = 0.0
 
         do iSpecies = 1, nSpecies
           nTau = nTau + &
-                 night_photoabs(iWave, iSpecies)*night_col(:, :, iAlt, iSpecies)
+                 night_photoabs(iWave, iSpecies)*night_col(iAlt, :, :, iSpecies)
         enddo
 
         nIntensity = nighteuvflux(iWave, :, :, iBlock)*exp(-1.0*nTau)
@@ -373,8 +390,8 @@ contains
           ! If we have an ionization cross section, use it with the
           ! appropriate neutral density, otherwise, there is no ionization
           if (iNeutral > 0) then
-            nEuvIonRateS(:, :, iAlt, iIon, iBlock) = &
-              nEuvIonRateS(:, :, iAlt, iIon, iBlock) + &
+            nEuvIonRateS(iAlt, :, :, iIon, iBlock) = &
+              nEuvIonRateS(iAlt, :, :, iIon, iBlock) + &
               nIntensity*night_photoion(iWave, iIon)* &
               nNeutralDensity(:, :, iNeutral)
           endif
@@ -391,13 +408,13 @@ contains
 
       enddo
 
-      nEuvHeating(:, :, iAlt) = nEHeat*HeatingEfficiency_CB(:, :, iAlt, iBlock)
-      neEuvHeating(:, :, iAlt) = nEHeat*eHeatingEfficiency_CB(:, :, iAlt, iBlock)
-      do ilon = 1, nlons
-        do ilat = 1, nlats
-          if (Altitude_GB(iLon, iLat, iAlt, iBlock) .lt. 80000.0) then
-            nEUVHeating(iLon, iLat, iAlt) = 0.0
-            neEUVHeating(iLon, iLat, iAlt) = 0.0
+      nEuvHeating(iAlt, :, :) = nEHeat*HeatingEfficiency_CB(iAlt, :, :, iBlock)
+      neEuvHeating(iAlt, :, :) = nEHeat*eHeatingEfficiency_CB(iAlt, :, :, iBlock)
+      do ilat = 1, nlats
+        do ilon = 1, nlons
+          if (Altitude_GB(iAlt, iLon, iLat, iBlock) .lt. 80000.0) then
+            nEUVHeating(iAlt, iLon, iLat) = 0.0
+            neEUVHeating(iAlt, iLon, iLat) = 0.0
           endif
         enddo
       enddo
@@ -488,7 +505,9 @@ subroutine calc_scaled_euv
   integer, dimension(7) :: Time_Array
 
   !DAVES:
-  real :: wvavg(Num_WaveLengths_High), SeeTime(nSeeTimes), tDiff(nSeeTimes)
+  real :: wvavg(Num_WaveLengths_High)
+  ! Sized after Set_Euv: in the SWMF the EUV file is first read here
+  real, allocatable :: SeeTime(:), tDiff(:)
   real :: y1(Num_WaveLengths_High), y2(Num_WaveLengths_High), x1, x2, x
   real :: m(Num_WaveLengths_High), k(Num_WaveLengths_High)
   character(len=2) :: dday, dhour, dminute
@@ -552,6 +571,8 @@ subroutine calc_scaled_euv
       call stop_gitm("Stopping in euv_ionization_heat. "// &
                      "Error in EUV data. Check times!")
     endif
+
+    allocate(SeeTime(nSeeTimes), tDiff(nSeeTimes))
 
     do N = 1, Num_WaveLengths_High
       wvavg(N) = (WAVEL(N) + WAVES(N))/2.
@@ -872,6 +893,7 @@ subroutine Set_Euv(iError, StartTime, EndTime)
   use ModKind
   use ModEUV
   use ModInputs
+  use ModGITM, only: iProc
 
   implicit none
 
@@ -879,6 +901,8 @@ subroutine Set_Euv(iError, StartTime, EndTime)
   real(Real8_), intent(in) :: EndTime, StartTime
 
   character(len=20)                       :: line, cline
+  character(len=4)                        :: strYr
+  character(len=iCharLen_)                :: cEuvFileAuto
   integer, dimension(7)                   :: TimeOfFlare, TimeArray
   real, dimension(6 + Num_Wavelengths_High) :: temp
 
@@ -905,9 +929,22 @@ subroutine Set_Euv(iError, StartTime, EndTime)
 
   cline = ' '
 
+  ! The FISM file of the start year in UA/DataIn/FISM is used if the given
+  ! file does not exist (or none was given)
+  call time_real_to_int(StartTime, TimeArray)
+  call i2s(TimeArray(1), strYr, 4)
+  cEUVFileAuto = "UA/DataIn/FISM/fismflux_daily_"//strYr//".dat"
+
   inquire(file=cEUVFile, EXIST=IsThere)
-  if (.not. IsThere) &
-    call stop_gitm(trim(cEUVFile)//" cannot be found by read_inputs")
+  if (.not. IsThere) then
+    inquire(file=cEUVFileAuto, EXIST=IsThere)
+    if (.not. IsThere) then ! Only complain about provided EUV file name
+      call stop_gitm(trim(cEUVFile)//" cannot be found by read_inputs")
+    else
+      cEuvFile = cEuvFileAuto
+      if (iProc == 0) write(*, *) " -> Using EUV File: ", trim(cEUVFile)
+    endif
+  endif
 
   open(unit=iInputUnit_, file=cEUVFile, status="old", IOSTAT=iError)
 

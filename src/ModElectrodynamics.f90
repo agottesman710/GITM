@@ -4,23 +4,33 @@
 module ModElectrodynamics
 
   use ModSizeGitm
-  use ModIE
+  use ModIEGITM
+
+  ! Stage A layout: GITM-grid arrays are (alt, lon, lat, [n,] iBlock) and
+  ! 2D arrays (lon, lat, iBlock); all allocated in init_mod_electrodynamics
+  ! (called from init_grid) with nBlocksMax. The *MC arrays live on the
+  ! magnetic dynamo grid and are unchanged.
 
   ! This is the divergence of the Neutral wind current
-  real, dimension(-1:nLons + 2, -1:nLats + 2, 1:nAlts) :: DivJu
+  ! (1:nAlts, -1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable :: DivJu(:, :, :, :)
 
   ! This is the height integral of the divergence
-  real, dimension(-1:nLons + 2, -1:nLats + 2) :: DivJuAlt
+  ! (-1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable :: DivJuAlt(:, :, :)
 
   ! This is the field-line integral of the conductance and divergence
-  real, dimension(-1:nLons + 2, -1:nLats + 2) :: &
+  ! (-1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable, dimension(:, :, :) :: &
     HallFieldLine, PedersenFieldLine, DivJuFieldLine, LengthFieldLine
 
   ! This is the field-line integral of the conductance and divergence
-  real, dimension(-1:nLons + 2, -1:nLats + 2) :: &
+  ! (-1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable, dimension(:, :, :) :: &
     SigmaPP, SigmaLL, SigmaHH, SigmaCC, SigmaPL, SigmaLP, &
     KDpm, KDlm, Kpm, Klm
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: ed1, ed2, je1, je2
+  ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable, dimension(:, :, :, :) :: ed1, ed2, je1, je2
 
   ! This is the field aligned integral in magnetic coordinates
   real, dimension(:, :), allocatable :: DivJuFieldLineMC
@@ -88,16 +98,20 @@ module ModElectrodynamics
   !----------------------------------------------------------------------
   ! These are in geographic coordinates :
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, nBlocksMax) :: &
+  ! (-1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable, dimension(:, :, :) :: &
     HallConductance, PedersenConductance
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable, dimension(:, :, :, :) :: &
     Sigma_0, Sigma_Pedersen, Sigma_Hall
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3) :: &
+  ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, 3, nBlocksMax)
+  real, allocatable, dimension(:, :, :, :, :) :: &
     UxB, Ju
 
-  real :: SigmaR(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, 3, 3)
+  ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, 3, 3, nBlocksMax)
+  real, allocatable :: SigmaR(:, :, :, :, :, :)
 
   ! --------------------------------------------------------------------
   ! For ext/Electrodynamics
@@ -106,4 +120,93 @@ module ModElectrodynamics
   logical :: didInitGetPotential = .false.
   type(ieModel), allocatable :: IEModel_
 
+contains
+  !=========================================================================
+  subroutine init_mod_electrodynamics
+
+    ! Allocate the GITM-grid arrays (zero-initialized, as the former static
+    ! storage was).
+
+    if (allocated(DivJu)) RETURN
+
+    allocate(DivJu(1:nAlts, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    DivJu = 0.0
+
+    allocate(DivJuAlt(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(HallFieldLine(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(PedersenFieldLine(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(DivJuFieldLine(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(LengthFieldLine(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    DivJuAlt = 0.0
+    HallFieldLine = 0.0
+    PedersenFieldLine = 0.0
+    DivJuFieldLine = 0.0
+    LengthFieldLine = 0.0
+
+    allocate(SigmaPP(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SigmaLL(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SigmaHH(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SigmaCC(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SigmaPL(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(SigmaLP(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(KDpm(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(KDlm(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Kpm(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Klm(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    SigmaPP = 0.0
+    SigmaLL = 0.0
+    SigmaHH = 0.0
+    SigmaCC = 0.0
+    SigmaPL = 0.0
+    SigmaLP = 0.0
+    KDpm = 0.0
+    KDlm = 0.0
+    Kpm = 0.0
+    Klm = 0.0
+
+    allocate(ed1(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(ed2(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(je1(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(je2(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    ed1 = 0.0
+    ed2 = 0.0
+    je1 = 0.0
+    je2 = 0.0
+
+    allocate(HallConductance(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(PedersenConductance(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    HallConductance = 0.0
+    PedersenConductance = 0.0
+
+    allocate(Sigma_0(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Sigma_Pedersen(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(Sigma_Hall(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    Sigma_0 = 0.0
+    Sigma_Pedersen = 0.0
+    Sigma_Hall = 0.0
+
+    allocate(UxB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    allocate(Ju(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, nBlocksMax))
+    UxB = 0.0
+    Ju = 0.0
+
+    allocate(SigmaR(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3, 3, nBlocksMax))
+    SigmaR = 0.0
+
+  end subroutine init_mod_electrodynamics
+  !=========================================================================
+  subroutine clean_mod_electrodynamics
+
+    if (.not. allocated(DivJu)) RETURN
+    deallocate(DivJu, DivJuAlt, HallFieldLine, PedersenFieldLine, &
+               DivJuFieldLine, LengthFieldLine)
+    deallocate(SigmaPP, SigmaLL, SigmaHH, SigmaCC, SigmaPL, SigmaLP, &
+               KDpm, KDlm, Kpm, Klm)
+    deallocate(ed1, ed2, je1, je2)
+    deallocate(HallConductance, PedersenConductance)
+    deallocate(Sigma_0, Sigma_Pedersen, Sigma_Hall)
+    deallocate(UxB, Ju, SigmaR)
+
+  end subroutine clean_mod_electrodynamics
+  !=========================================================================
 end module ModElectrodynamics

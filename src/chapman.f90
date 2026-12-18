@@ -14,7 +14,7 @@ subroutine chapman_integrals(iBlock)
   integer :: iLon, iLat, iAlt, iSpecies, iiAlt
   real :: ScaleHeightS
 
-  real, dimension(nLons, nLats, nAlts, nSpecies) :: &
+  real, dimension(nAlts, nLons, nLats, nSpecies) :: &
     integrals, xp, erfcy, Hp
 
   real, dimension(nSpecies) :: MaxCh
@@ -27,7 +27,7 @@ subroutine chapman_integrals(iBlock)
 
   Chapman(:, :, :, :, iBlock) = 1.0e26
   Integrals = 0.0
-  ColumnIntegralRho = 0.0
+  ColumnIntegralRho(:, :, :, iBlock) = 0.0
 
   call report("chapman", 2)
   call start_timing("chapman_integrals")
@@ -51,65 +51,65 @@ subroutine chapman_integrals(iBlock)
 
   do iSpecies = 1, nSpecies
     MaxCh(iSpecies) = 0.0
-    do iLon = 1, nLons
-      do iLat = 1, nLats
+    do iLat = 1, nLats
+      do iLon = 1, nLons
         do iAlt = nAlts, 1, -1
 
           if (iAlt < nAlts) then
-            Integrals(iLon, iLat, iAlt, iSpecies) = &
-              Integrals(iLon, iLat, iAlt + 1, iSpecies) + &
-              NDensityS(iLon, iLat, iAlt, iSpecies, iBlock) &
-              *dAlt_GB(iLon, iLat, iAlt, iBlock)
+            Integrals(iAlt, iLon, iLat, iSpecies) = &
+              Integrals(iAlt + 1, iLon, iLat, iSpecies) + &
+              NDensityS(iAlt, iLon, iLat, iSpecies, iBlock) &
+              *dAlt_GB(iAlt, iLon, iLat, iBlock)
           else
             ScaleHeightS = &
-              Temperature(iLon, iLat, iAlt, iBlock) &
-              *TempUnit(iLon, iLat, iAlt)*Boltzmanns_Constant &
-              /(-Gravity_GB(iLon, iLat, iAlt, iBlock)*Mass(iSpecies))
+              Temperature(iAlt, iLon, iLat, iBlock) &
+              *TempUnit(iAlt, iLon, iLat, iBlock)*Boltzmanns_Constant &
+              /(-Gravity_GB(iAlt, iLon, iLat, iBlock)*Mass(iSpecies))
 
-            Integrals(iLon, iLat, iAlt, iSpecies) = &
-              NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)*ScaleHeightS
+            Integrals(iAlt, iLon, iLat, iSpecies) = &
+              NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)*ScaleHeightS
           endif
           ScaleHeightS = &
-            Temperature(iLon, iLat, iAlt, iBlock) &
-            *TempUnit(iLon, iLat, iAlt)*Boltzmanns_Constant &
-            /(-Gravity_GB(iLon, iLat, iAlt, iBlock)*Mass(iSpecies))
+            Temperature(iAlt, iLon, iLat, iBlock) &
+            *TempUnit(iAlt, iLon, iLat, iBlock)*Boltzmanns_Constant &
+            /(-Gravity_GB(iAlt, iLon, iLat, iBlock)*Mass(iSpecies))
 
           ! JMB Update
-          xp(iLon, iLat, iAlt, iSpecies) = &
-            RadialDistance_GB(iLon, iLat, iAlt, iBlock)/ScaleHeightS
+          xp(iAlt, iLon, iLat, iSpecies) = &
+            RadialDistance_GB(iAlt, iLon, iLat, iBlock)/ScaleHeightS
 
           ! Eqn (10) Smith & Smith
-          y = sqrt(0.5*xp(iLon, iLat, iAlt, iSpecies))* &
+          y = sqrt(0.5*xp(iAlt, iLon, iLat, iSpecies))* &
               abs(cos(SZA(iLon, iLat, iBlock)))
 
           ! Eqn (12) Smith and Smith
           if (y < 8) then
-            erfcy(iLon, iLat, iAlt, iSpecies) = (a + b*y)/(c + d*y + y**2)
+            erfcy(iAlt, iLon, iLat, iSpecies) = (a + b*y)/(c + d*y + y**2)
           else
-            erfcy(iLon, iLat, iAlt, iSpecies) = f/(g + y)
+            erfcy(iAlt, iLon, iLat, iSpecies) = f/(g + y)
           endif
         enddo
       enddo
     enddo
 
-    ColumnIntegralRho(1:nLons, 1:nLats, 1:nAlts) = &
-      ColumnIntegralRho(1:nLons, 1:nLats, 1:nAlts) + &
-      Integrals(1:nLons, 1:nLats, 1:nAlts, iSpecies)*Mass(iSpecies)
+    ColumnIntegralRho(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+      ColumnIntegralRho(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
+      Integrals(1:nAlts, 1:nLons, 1:nLats, iSpecies)*Mass(iSpecies)
 
-    do iLon = 1, nLons
-      do iLat = 1, nLats
+    do iLat = 1, nLats
+      do iLon = 1, nLons
         do iAlt = 1, nAlts
 
           if (SZA(iLon, iLat, iBlock) < TwoPi/4 .or. &
               SZA(iLon, iLat, iBlock) > 3*TwoPi/4) then
             ! Eqn (13) Smith & Smith
-            chapman(iLon, iLat, iAlt, iSpecies, iBlock) = &
-              Integrals(iLon, iLat, iAlt, iSpecies)* &
-              sqrt(0.5*pi*xp(iLon, iLat, iAlt, iSpecies))* &
-              erfcy(iLon, iLat, iAlt, iSpecies)
-            if (chapman(iLon, iLat, iAlt, iSpecies, iBlock) > &
+            chapman(iAlt, iLon, iLat, iSpecies, iBlock) = &
+              Integrals(iAlt, iLon, iLat, iSpecies)* &
+              sqrt(0.5*pi*xp(iAlt, iLon, iLat, iSpecies))* &
+              erfcy(iAlt, iLon, iLat, iSpecies)
+            if (chapman(iAlt, iLon, iLat, iSpecies, iBlock) > &
                 MaxCh(iSpecies)) then
-              MaxCh(iSpecies) = chapman(iLon, iLat, iAlt, iSpecies, iBlock)
+              MaxCh(iSpecies) = chapman(iAlt, iLon, iLat, iSpecies, iBlock)
             endif
 
           else
@@ -117,65 +117,65 @@ subroutine chapman_integrals(iBlock)
             ! within our modeling domain.
             ! This y is a projection of the r-vector at point P
             ! onto the terminator/grazing angle
-            y = RadialDistance_GB(iLon, iLat, iAlt, iBlock) &
+            y = RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
                 *abs(cos(SZA(iLon, iLat, iBlock) - pi/2))
 
-            if (y > RadialDistance_GB(iLon, iLat, 1, iBlock)) then
+            if (y > RadialDistance_GB(1, iLon, iLat, iBlock)) then
               iiAlt = iAlt
-              do while (RadialDistance_GB(iLon, iLat, iiAlt - 1, iBlock) > y)
+              do while (RadialDistance_GB(iiAlt - 1, iLon, iLat, iBlock) > y)
                 iiAlt = iiAlt - 1
               enddo
               iiAlt = iiAlt - 1
 
               ! Variables for Linear Interpolation:
-              HpUp = (Temperature(iLon, iLat, iiAlt + 1, iBlock) &
-                      *TempUnit(iLon, iLat, iiAlt + 1)*Boltzmanns_Constant &
-                      /(-Gravity_GB(iLon, iLat, iiAlt + 1, iBlock)*Mass(iSpecies)))
+              HpUp = (Temperature(iiAlt + 1, iLon, iLat, iBlock) &
+                      *TempUnit(iiAlt + 1, iLon, iLat, iBlock)*Boltzmanns_Constant &
+                      /(-Gravity_GB(iiAlt + 1, iLon, iLat, iBlock)*Mass(iSpecies)))
 
-              HpDown = (Temperature(iLon, iLat, iiAlt, iBlock) &
-                        *TempUnit(iLon, iLat, iiAlt)*Boltzmanns_Constant &
-                        /(-Gravity_GB(iLon, iLat, iiAlt, iBlock)*Mass(iSpecies)))
+              HpDown = (Temperature(iiAlt, iLon, iLat, iBlock) &
+                        *TempUnit(iiAlt, iLon, iLat, iBlock)*Boltzmanns_Constant &
+                        /(-Gravity_GB(iiAlt, iLon, iLat, iBlock)*Mass(iSpecies)))
 
               GradHs = (HpUp - HpDown)/ &
-                       dAlt_GB(iLon, iLat, iiAlt + 1, iBlock)
+                       dAlt_GB(iiAlt + 1, iLon, iLat, iBlock)
 
-              GradXp = (xp(iLon, iLat, iiAlt + 1, iSpecies) - &
-                        xp(iLon, iLat, iiAlt, iSpecies))/ &
-                       dAlt_GB(iLon, iLat, iiAlt + 1, iBlock)
+              GradXp = (xp(iiAlt + 1, iLon, iLat, iSpecies) - &
+                        xp(iiAlt, iLon, iLat, iSpecies))/ &
+                       dAlt_GB(iiAlt + 1, iLon, iLat, iBlock)
 
               Hg = HpDown + &
-                   (y - RadialDistance_GB(iLon, iLat, iiAlt, iBlock))* &
+                   (y - RadialDistance_GB(iiAlt, iLon, iLat, iBlock))* &
                    GradHs
 
-              Xg = xp(iLon, iLAt, iiAlt, iSpecies) + &
-                   (y - RadialDistance_GB(iLon, iLat, iiAlt, iBlock))* &
+              Xg = xp(iiAlt, iLon, iLAt, iSpecies) + &
+                   (y - RadialDistance_GB(iiAlt, iLon, iLat, iBlock))* &
                    GradXp
 
               GradLogIntS = &
-                (alog(Integrals(iLon, iLat, iiAlt + 1, iSpecies)) - &
-                 alog(Integrals(iLon, iLat, iiAlt, iSpecies)))/ &
-                (dAlt_GB(iLon, iLat, iiAlt + 1, iBlock))
+                (alog(Integrals(iiAlt + 1, iLon, iLat, iSpecies)) - &
+                 alog(Integrals(iiAlt, iLon, iLat, iSpecies)))/ &
+                (dAlt_GB(iiAlt + 1, iLon, iLat, iBlock))
 
-              LocalLogIntS = alog(Integrals(iLon, iLat, iiAlt, iSpecies)) + &
-                             (y - RadialDistance_GB(iLon, iLat, iiAlt, iBlock))* &
+              LocalLogIntS = alog(Integrals(iiAlt, iLon, iLat, iSpecies)) + &
+                             (y - RadialDistance_GB(iiAlt, iLon, iLat, iBlock))* &
                              GradLogIntS
 
               Intg = exp(LocalLogIntS)
-              Intp = Integrals(iLon, iLat, iAlt, iSpecies)
+              Intp = Integrals(iAlt, iLon, iLat, iSpecies)
               ! JMB Update.  Equation (19) Smith & Smith
-              chapman(iLon, iLat, iAlt, iSpecies, iBlock) = &
+              chapman(iAlt, iLon, iLat, iSpecies, iBlock) = &
                 sqrt(0.5*pi*Xg)* &
                 (2.0*Intg - Intp* &
-                 erfcy(iLon, iLat, iAlt, iSpecies))
+                 erfcy(iAlt, iLon, iLat, iSpecies))
 
-              if (chapman(iLon, iLat, iAlt, iSpecies, iBlock) > &
+              if (chapman(iAlt, iLon, iLat, iSpecies, iBlock) > &
                   MaxCh(iSpecies)) then
-                MaxCh(iSpecies) = chapman(iLon, iLat, iAlt, iSpecies, iBlock)
+                MaxCh(iSpecies) = chapman(iAlt, iLon, iLat, iSpecies, iBlock)
               endif
 
               ! you're within the "shadow" and so make champan huge
             else
-              chapman(iLon, iLat, iAlt, iSpecies, iBlock) = 1.0e26
+              chapman(iAlt, iLon, iLat, iSpecies, iBlock) = 1.0e26
 
             endif
 

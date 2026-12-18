@@ -44,6 +44,7 @@ module ModPlanet
 ! Extra ions, just to be able to compile merged version (LHR, 07/2017):
   integer, parameter :: iO_3P_ = -1
   integer, parameter :: iN_4S_ = -1
+  integer, parameter :: iO_1D_ = -1 ! only to compile the shared ModCO2Fomichev
   integer, parameter  :: iO_4SP_ = -1
   integer, parameter  :: iNP_ = -1
   integer, parameter  :: iO_2DP_ = -1
@@ -73,6 +74,8 @@ module ModPlanet
 ! integer, parameter :: iE6364_ = 7
 
   integer, parameter :: nEmissions = 10
+  ! Names for the EMI output header in output_common (only iENOUV_ is used)
+  character(len=20) :: cEmissions(nEmissions) = ""
 
   real, parameter :: GC_Mars = 3.73                    ! m/s^2
   real, parameter :: RP_Mars = 88775.0                 ! seconds
@@ -298,7 +301,8 @@ module ModPlanet
   real, dimension(nLons, nLats, nBlocksMax) :: &
     fir, fvis, Tbot, TopL, Psurf, P125, iAltMinIono, DustDistribution, ConrathDistribution
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts) :: MarsOrbitalDistance
+  ! DEAD (no references anywhere); kept transposed + block index per CONTRACT_A A3
+  real, dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: MarsOrbitalDistance
 
 !################ Nelli, April 07 ##########################
 !Setting up parameters needed by the correlated k lower

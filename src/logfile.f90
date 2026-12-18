@@ -49,32 +49,33 @@ subroutine get_log_info(SSLon, SSLat, GlobalMinTemp, GlobalMaxTemp, &
   SSVTEC = -1.0e32
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
 
     call calc_rates(iBlock)
 
     GlobalMaxTemp = max(GlobalMaxTemp, &
-                        maxval(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                               TempUnit(1:nLons, 1:nLats, 1:nAlts)))
+                        maxval(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                               TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
     GlobalMinTemp = min(GlobalMinTemp, &
-                        minval(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                               TempUnit(1:nLons, 1:nLats, 1:nAlts)))
+                        minval(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                               TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
     AverageTemp = AverageTemp + &
-                  sum(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-                      *TempUnit(1:nLons, 1:nLats, 1:nAlts) &
-                      *CellVolume(1:nLons, 1:nLats, 1:nAlts, iBlock))
+                  sum(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+                      *TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+                      *CellVolume(1:nAlts, 1:nLons, 1:nLats, iBlock))
 
     GlobalMaxVertVel = max(GlobalMaxVertVel, &
-                           maxval(VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, :, iBlock)))
+                           maxval(VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, :, iBlock)))
     GlobalMinVertVel = min(GlobalMinVertVel, &
-                           minval(VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, :, iBlock)))
+                           minval(VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, :, iBlock)))
     do iSpecies = 1, nSpecies
       AverageVertVel = AverageVertVel + &
-                       sum(VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) &
-                           *CellVolume(1:nLons, 1:nLats, 1:nAlts, iBlock))
+                       sum(VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) &
+                           *CellVolume(1:nAlts, 1:nLons, 1:nLats, iBlock))
     enddo
 
     TotalVolume = TotalVolume + &
-                  sum(CellVolume(1:nLons, 1:nLats, 1:nAlts, iBlock))
+                  sum(CellVolume(1:nAlts, 1:nLons, 1:nLats, iBlock))
   enddo
 
   call calc_single_vtec_interp(SSLon, SSLat, SSVTEC)
@@ -247,6 +248,13 @@ subroutine logfile(dir)
   call MPI_REDUCE(LocalVar, SSVTEC, 1, MPI_REAL, MPI_MAX, &
                   0, iCommGITM, iError)
 
+  ! The integrated EUV is the same on every processor with blocks
+  ! (calc_physics computes it); processors without blocks do not set it
+  LocalVar = TotalIntegratedEuvEnergy
+  if (all(Unused_B(1:nBlocks))) LocalVar = -huge(1.0)
+  call MPI_REDUCE(LocalVar, TotalIntegratedEuvEnergy, 1, MPI_REAL, MPI_MAX, &
+                  0, iCommGITM, iError)
+
   if (iProc == 0) then
 
     AverageTemp = AverageTemp/TotalVolume
@@ -341,7 +349,7 @@ subroutine write_code_information(dir)
     enddo
 
     write(iCodeInfoFileUnit_, *) ""
-    write(iCodeInfoFileUnit_, *) "Values set in ModSize.f90:"
+    write(iCodeInfoFileUnit_, *) "Block size (BATL_size.f90) and blocks per processor:"
     write(iCodeInfoFileUnit_, *) ""
     write(iCodeInfoFileUnit_, *) "nLons:", nLons
     write(iCodeInfoFileUnit_, *) "nLats:", nLats

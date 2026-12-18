@@ -38,7 +38,7 @@ subroutine calc_chemistry(iBlock)
   real :: f107NO, f107aNO
   real :: ChemicalHeatingSubI, ChemicalHeatingSubE
   real :: Emission(nEmissions), EmissionTotal(nEmissions)
-  real, dimension(nLons, nLats, nAlts) :: &
+  real, dimension(nAlts, nLons, nLats) :: &
     tr3d, tr33d, te12d, &
     tn3d, ti3d, ti33d, ti103d, ti93d, ti153d, ti3m0443d, ti3m0243d, &
     ti3m0233d, ti3m1163d, ti10m0673d, ti3m0453d, ti10m2123d, ti3m0873d, &
@@ -46,7 +46,7 @@ subroutine calc_chemistry(iBlock)
     te3m0393d, te3m0853d, te33d, te3m053d, te3m073d, &
     te12m0563d, te227d, te3m0913d, te3m0813d, te073d
 
-  real, dimension(nLons, nLats, nAlts) :: &
+  real, dimension(nAlts, nLons, nLats) :: &
     teffective_n2, teffective_o2, teffective_no, u2, mb, mbb, &
     k1_n2, k2_o2, k3_no
 
@@ -65,14 +65,14 @@ subroutine calc_chemistry(iBlock)
   if (iDebugLevel > 3) then
     do iIon = 1, nIons
       write(*, *) "====> start calc_chemistry: Max Ion Density: ", iIon, &
-        maxval(IDensityS(1:nLons, 1:nLats, (nAlts*4)/5, iIon, iBlock))
+        maxval(IDensityS((nAlts*4)/5, 1:nLons, 1:nLats, iIon, iBlock))
     enddo
   endif
 
-  ChemicalHeatingRate = 0.0
-  ChemicalHeatingRateIon = 0.0
-  ChemicalHeatingRateEle = 0.0
-  ChemicalHeatingSpecies = 0.0
+  ChemicalHeatingRate(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateIon(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateEle(:, :, :, iBlock) = 0.0
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = 0.0
 
   UseNeutralConstituent = .true.
   UseIonConstituent = .true.
@@ -118,9 +118,9 @@ subroutine calc_chemistry(iBlock)
     call check_for_nans_temps('before chemistry')
   endif
 
-  u2 = IVelocityPerp(1:nLons, 1:nLats, 1:nAlts, iEast_, iBlock)**2 + &
-       IVelocityPerp(1:nLons, 1:nLats, 1:nAlts, iNorth_, iBlock)**2 + &
-       IVelocityPerp(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock)**2
+  u2 = IVelocityPerp(1:nAlts, 1:nLons, 1:nLats, iEast_, iBlock)**2 + &
+       IVelocityPerp(1:nAlts, 1:nLons, 1:nLats, iNorth_, iBlock)**2 + &
+       IVelocityPerp(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock)**2
 
   mb = 0.0
   mbb = 0.0
@@ -129,24 +129,24 @@ subroutine calc_chemistry(iBlock)
   do iNeutral = 1, nSpeciesTotal
     ! Collisions should be better defined
     mbb = mbb + &
-          (Collisions(1:nLons, 1:nLats, 1:nAlts, iVIN_))/ &
+          (Collisions(1:nAlts, 1:nLons, 1:nLats, iVIN_, iBlock))/ &
           (mass(iNeutral) + MassI(iO_4SP_))
     mb = mb + &
-         (mass(iNeutral)*Collisions(1:nLons, 1:nLats, 1:nAlts, iVIN_))/ &
+         (mass(iNeutral)*Collisions(1:nAlts, 1:nLons, 1:nLats, iVIN_, iBlock))/ &
          (mass(iNeutral) + MassI(iO_4SP_))
   enddo
 
   mb = mb/mbb
 
-  teffective_n2 = iTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
+  teffective_n2 = iTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
                   MassI(iO_4SP_)/(MassI(iO_4SP_) + Mass(iN2_))* &
                   (Mass(iN2_) - mb)/(3*Boltzmanns_Constant)*u2
 
-  teffective_o2 = iTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
+  teffective_o2 = iTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
                   MassI(iO_4SP_)/(MassI(iO_4SP_) + Mass(iO2_))* &
                   (Mass(iO2_) - mb)/(3*Boltzmanns_Constant)*u2
 
-  teffective_no = iTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
+  teffective_no = iTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
                   MassI(iO_4SP_)/(MassI(iO_4SP_) + Mass(iNO_))* &
                   (Mass(iNO_) - mb)/(3*Boltzmanns_Constant)*u2
 
@@ -205,25 +205,25 @@ subroutine calc_chemistry(iBlock)
             - 7.050e-22*(teffective_no/300.0)**3
   end where
 
-  tr3d = (iTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-          + Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-          TempUnit(1:nLons, 1:nLats, 1:nAlts))/2.0
+  tr3d = (iTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          + Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+          TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock))/2.0
 
   tr33d = tr3d/300.0
 
-  tn3d = Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-         TempUnit(1:nLons, 1:nLats, 1:nAlts)
+  tn3d = Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+         TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
-  ti3d = iTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  ti3d = iTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   ti33d = ti3d/300.0
   ti103d = ti3d/1000.0
   ti93d = ti3d/900.0
   ti153d = ti3d/1500.0
-  te33d = eTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock)/300.0
-  te12d = eTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock)/1200.0
-  te227d = -22740.0/eTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock)
-  te073d = (250.0/eTemperature(1:nLons, 1:nLats, 1:nAlts, iBlock))**0.7
+  te33d = eTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock)/300.0
+  te12d = eTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock)/1200.0
+  te227d = -22740.0/eTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock)
+  te073d = (250.0/eTemperature(1:nAlts, 1:nLons, 1:nLats, iBlock))**0.7
 
   te3m073d = te33d**(-0.7)
   te12m0563d = te12d**(-0.56)
@@ -250,59 +250,59 @@ subroutine calc_chemistry(iBlock)
   m2 = ALOG(1.0/1000.0)/(180.0 - 100.0)
   k2 = 1000.0*exp(-m2*100.0)
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
-      ChemicalHeating2d(iLon, iLat) = 0.0
+      ChemicalHeating2d(iLon, iLat, iBlock) = 0.0
 
       do iAlt = 1, nAlts
 
-        y1 = max(1.0, k1*exp(m1*altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0))
-        y2 = max(1.0, k2*exp(m2*altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0))
+        y1 = max(1.0, k1*exp(m1*altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0))
+        y2 = max(1.0, k2*exp(m2*altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0))
         NeutralSourcesTotal = 0.0
         NeutralLossesTotal = 0.0
-        tr = tr3d(iLon, iLat, iAlt)
-        tr3 = tr33d(iLon, iLat, iAlt)
-        te3 = te33d(iLon, iLat, iAlt)
-        te3m05 = te3m053d(iLon, iLat, iAlt)
-        te3m07 = te3m073d(iLon, iLat, iAlt)
-        te07 = te073d(iLon, iLat, iAlt)
-        te3m085 = te3m0853d(iLon, iLat, iAlt)
-        te3m091 = te3m0913d(iLon, iLat, iAlt)
-        te3m081 = te3m0813d(iLon, iLat, iAlt)
-        te3m039 = te3m0393d(iLon, iLat, iAlt)
-        te12m056 = te12m0563d(iLon, iLat, iAlt)
-        ti3m044 = ti3m0443d(iLon, iLat, iAlt)
-        ti3m024 = ti3m0243d(iLon, iLat, iAlt)
-        ti3m023 = ti3m0233d(iLon, iLat, iAlt)
-        ti3m116 = ti3m1163d(iLon, iLat, iAlt)
-        ti10m067 = ti10m0673d(iLon, iLat, iAlt)
-        ti3m045 = ti3m0453d(iLon, iLat, iAlt)
-        ti10m212 = ti10m2123d(iLon, iLat, iAlt)
-        ti3m087 = ti3m0873d(iLon, iLat, iAlt)
-        ti3m052 = ti3m0523d(iLon, iLat, iAlt)
-        ti9m092 = ti9m0923d(iLon, iLat, iAlt)
-        ti3m055 = ti3m0553d(iLon, iLat, iAlt)
-        ti15m023 = ti15m0233d(iLon, iLat, iAlt)
-        te22m05 = eTemperature(iLon, iLat, iAlt, iBlock)**(.5)* &
-                  exp(te227d(iLon, iLat, iAlt))
-        ti = iTemperature(iLon, iLat, iAlt, iBlock)
-        tn = Temperature(iLon, iLat, iAlt, iBlock)* &
-             TempUnit(iLon, iLat, iAlt)
+        tr = tr3d(iAlt, iLon, iLat)
+        tr3 = tr33d(iAlt, iLon, iLat)
+        te3 = te33d(iAlt, iLon, iLat)
+        te3m05 = te3m053d(iAlt, iLon, iLat)
+        te3m07 = te3m073d(iAlt, iLon, iLat)
+        te07 = te073d(iAlt, iLon, iLat)
+        te3m085 = te3m0853d(iAlt, iLon, iLat)
+        te3m091 = te3m0913d(iAlt, iLon, iLat)
+        te3m081 = te3m0813d(iAlt, iLon, iLat)
+        te3m039 = te3m0393d(iAlt, iLon, iLat)
+        te12m056 = te12m0563d(iAlt, iLon, iLat)
+        ti3m044 = ti3m0443d(iAlt, iLon, iLat)
+        ti3m024 = ti3m0243d(iAlt, iLon, iLat)
+        ti3m023 = ti3m0233d(iAlt, iLon, iLat)
+        ti3m116 = ti3m1163d(iAlt, iLon, iLat)
+        ti10m067 = ti10m0673d(iAlt, iLon, iLat)
+        ti3m045 = ti3m0453d(iAlt, iLon, iLat)
+        ti10m212 = ti10m2123d(iAlt, iLon, iLat)
+        ti3m087 = ti3m0873d(iAlt, iLon, iLat)
+        ti3m052 = ti3m0523d(iAlt, iLon, iLat)
+        ti9m092 = ti9m0923d(iAlt, iLon, iLat)
+        ti3m055 = ti3m0553d(iAlt, iLon, iLat)
+        ti15m023 = ti15m0233d(iAlt, iLon, iLat)
+        te22m05 = eTemperature(iAlt, iLon, iLat, iBlock)**(.5)* &
+                  exp(te227d(iAlt, iLon, iLat))
+        ti = iTemperature(iAlt, iLon, iLat, iBlock)
+        tn = Temperature(iAlt, iLon, iLat, iBlock)* &
+             TempUnit(iAlt, iLon, iLat, iBlock)
 
         tn1 = exp(107.8/tn)
         tn06 = exp(67.5/tn)
 
         rr_opn2 = min(5.0e-19, 4.5e-20*tr3**2)
 
-        k1_n2_point = k1_n2(iLon, iLat, iAlt)
-        k2_o2_point = k2_o2(iLon, iLat, iAlt)
-        k3_no_point = k3_no(iLon, iLat, iAlt)
+        k1_n2_point = k1_n2(iAlt, iLon, iLat)
+        k2_o2_point = k2_o2(iAlt, iLon, iLat)
+        k3_no_point = k3_no(iAlt, iLon, iLat)
 
         DtTotal = 0.0
         EmissionTotal = 0.0
 
-        Ions = IDensityS(iLon, iLat, iAlt, :, iBlock)
+        Ions = IDensityS(iAlt, iLon, iLat, :, iBlock)
 
         ! Can get very weird values if the densities are floored, so zero them out
         do iIon = 1, nIonsAdvect
@@ -312,7 +312,7 @@ subroutine calc_chemistry(iBlock)
           if (Ions(iIon) <= MinIonDensity) Ions(iIon) = 1.0e-6
         enddo
 
-        Neutrals = NDensityS(iLon, iLat, iAlt, :, iBlock)
+        Neutrals = NDensityS(iAlt, iLon, iLat, :, iBlock)
 
         niters = 0
         o2ptotal = 0
@@ -335,7 +335,7 @@ subroutine calc_chemistry(iBlock)
           ! ----------------------------------------------------------
           ! O2 -> 2O
           ! ----------------------------------------------------------
-          Reaction = EuvDissRateS(iLon, iLat, iAlt, iO2_, iBlock)
+          Reaction = EuvDissRateS(iAlt, iLon, iLat, iO2_, iBlock)
 
           NeutralLosses(iO2_) = NeutralLosses(iO2_) + Reaction
           NeutralSources(iO_3P_) = NeutralSources(iO_3P_) + 2*Reaction
@@ -362,7 +362,7 @@ subroutine calc_chemistry(iBlock)
           ! N2 -> 2N
           ! ----------------------------------------------------------
 
-          Reaction = EuvDissRateS(iLon, iLat, iAlt, iN2_, iBlock)
+          Reaction = EuvDissRateS(iAlt, iLon, iLat, iN2_, iBlock)
 
           NeutralLosses(iN2_) = NeutralLosses(iN2_) + Reaction
           NeutralSources(iN_4S_) = NeutralSources(iN_4S_) + .25*Reaction
@@ -374,15 +374,15 @@ subroutine calc_chemistry(iBlock)
           ! N2+
           ! ----------------------------------------------------------
 
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iN2P_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iN2P_, iBlock)
 
           IonSources(iN2P_) = IonSources(iN2P_) + Reaction
           NeutralLosses(iN2_) = NeutralLosses(iN2_) + Reaction
 
           ! Aurora
 
-          Reaction = AuroralIonRateS(iLon, iLat, iAlt, iN2_, iBlock) + &
-                     IonPrecipIonRateS(iLon, iLat, iAlt, iN2_, iBlock)
+          Reaction = AuroralIonRateS(iAlt, iLon, iLat, iN2_, iBlock) + &
+                     IonPrecipIonRateS(iAlt, iLon, iLat, iN2_, iBlock)
 
           IonSources(iN2P_) = IonSources(iN2P_) + Reaction
           NeutralLosses(iN2_) = NeutralLosses(iN2_) + Reaction
@@ -590,7 +590,7 @@ subroutine calc_chemistry(iBlock)
           ! Solar EUV
           ! -----------
 
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iO2P_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iO2P_, iBlock)
 
           IonSources(iO2P_) = IonSources(iO2P_) + Reaction
           NeutralLosses(iO2_) = NeutralLosses(iO2_) + Reaction
@@ -601,8 +601,8 @@ subroutine calc_chemistry(iBlock)
           ! Aurora
           ! -----------
 
-          Reaction = AuroralIonRateS(iLon, iLat, iAlt, iO2_, iBlock) + &
-                     IonPrecipIonRateS(iLon, iLat, iAlt, iO2_, iBlock)
+          Reaction = AuroralIonRateS(iAlt, iLon, iLat, iO2_, iBlock) + &
+                     IonPrecipIonRateS(iAlt, iLon, iLat, iO2_, iBlock)
 
           IonSources(iO2P_) = IonSources(iO2P_) + Reaction
 
@@ -965,10 +965,10 @@ subroutine calc_chemistry(iBlock)
 
           ! Solar EUV
 
-!              Reaction = EuvIonRateS(iLon,iLat,iAlt,iO_4SP_,iBlock) * &
+!              Reaction = EuvIonRateS(iAlt,iLon,iLat,iO_4SP_,iBlock) * &
 !                   Neutrals(iO_3P_)
 
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iO_4SP_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iO_4SP_, iBlock)
 
           IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
           NeutralLosses(iO_3P_) = NeutralLosses(iO_3P_) + Reaction
@@ -977,24 +977,24 @@ subroutine calc_chemistry(iBlock)
 
           ! Aurora goes 0.4, 0.4, 0.2 into O(4S), O(2D) and O(2P) respectively
           Reaction = &
-            0.4*AuroralIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock) + &
-            0.4*IonPrecipIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock)
+            0.4*AuroralIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock) + &
+            0.4*IonPrecipIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock)
 
           IonSources(iO_4SP_) = IonSources(iO_4SP_) + Reaction
           NeutralLosses(iO_3P_) = NeutralLosses(iO_3P_) + Reaction
 
           ! Aurora goes 0.4, 0.4, 0.2 into O(3P), O(2D) and O(2P) respectively
           Reaction = &
-            0.4*AuroralIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock) + &
-            0.4*IonPrecipIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock)
+            0.4*AuroralIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock) + &
+            0.4*IonPrecipIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock)
 
           IonSources(iO_2DP_) = IonSources(iO_2DP_) + Reaction
           NeutralLosses(iO_3P_) = NeutralLosses(iO_3P_) + Reaction
 
           ! Aurora goes 0.4, 0.4, 0.2 into O(3P), O(2D) and O(2P) respectively
           Reaction = &
-            0.2*AuroralIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock) + &
-            0.2*IonPrecipIonRateS(iLon, iLat, iAlt, iO_3P_, iBlock)
+            0.2*AuroralIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock) + &
+            0.2*IonPrecipIonRateS(iAlt, iLon, iLat, iO_3P_, iBlock)
 
           IonSources(iO_2PP_) = IonSources(iO_2PP_) + Reaction
           NeutralLosses(iO_3P_) = NeutralLosses(iO_3P_) + Reaction
@@ -1272,10 +1272,10 @@ subroutine calc_chemistry(iBlock)
 
           ! Solar EUV
 
-!              Reaction = EuvIonRateS(iLon,iLat,iAlt,iO_2DP_,iBlock) * &
+!              Reaction = EuvIonRateS(iAlt,iLon,iLat,iO_2DP_,iBlock) * &
 !                   Neutrals(iO_3P_)
 
-          rr = EuvIonRateS(iLon, iLat, iAlt, iO_2DP_, iBlock)
+          rr = EuvIonRateS(iAlt, iLon, iLat, iO_2DP_, iBlock)
           Reaction = rr
 
           IonSources(iO_2DP_) = IonSources(iO_2DP_) + Reaction
@@ -1386,11 +1386,11 @@ subroutine calc_chemistry(iBlock)
 
           ! Solar EUV
 
-          !Reaction = EuvIonRateS(iLon,iLat,iAlt,iO_2PP_,iBlock) * &
+          !Reaction = EuvIonRateS(iAlt,iLon,iLat,iO_2PP_,iBlock) * &
           !     Neutrals(iO_3P_)
-!              rr=EuvIonRateS(iLon,iLat,iAlt,iO_2PP_,iBlock)
+!              rr=EuvIonRateS(iAlt,iLon,iLat,iO_2PP_,iBlock)
 
-          rr = EuvIonRateS(iLon, iLat, iAlt, iO_2PP_, iBlock)
+          rr = EuvIonRateS(iAlt, iLon, iLat, iO_2PP_, iBlock)
           Reaction = rr
 
           IonSources(iO_2PP_) = IonSources(iO_2PP_) + Reaction
@@ -1402,7 +1402,7 @@ subroutine calc_chemistry(iBlock)
           ! ----------------------------------------------------------
           ! N(4S) + hv -> N+
           ! ----------------------------------------------------------
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iNP_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iNP_, iBlock)
 
           IonSources(iNP_) = IonSources(iNP_) + Reaction
           NeutralLosses(iN_4S_) = NeutralLosses(iN_4S_) + Reaction
@@ -1413,7 +1413,7 @@ subroutine calc_chemistry(iBlock)
           ! ----------------------------------------------------------
           ! He + hv --> He+  + e-
           ! ----------------------------------------------------------
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iHeP_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iHeP_, iBlock)
 
           NeutralLosses(iHe_) = NeutralLosses(iHe_) + Reaction
           IonSources(iHeP_) = IonSources(iHeP_) + Reaction
@@ -1421,7 +1421,7 @@ subroutine calc_chemistry(iBlock)
           ! ----------------------------------------------------------
           ! He + e* --> He+ + 2e-   (auroral, see aurora.Earth.f90)
           ! ----------------------------------------------------------
-          Reaction = AuroralIonRateS(iLon, iLat, iAlt, iHe_, iBlock)
+          Reaction = AuroralIonRateS(iAlt, iLon, iLat, iHe_, iBlock)
 
           NeutralLosses(iHe_) = NeutralLosses(iHe_) + Reaction
           IonSources(iHeP_) = IonSources(iHeP_) + Reaction
@@ -1432,7 +1432,7 @@ subroutine calc_chemistry(iBlock)
           ! ----------------------------------------------------------
           ! NO + hv -> NO+ + e-
           ! ----------------------------------------------------------
-          Reaction = EuvIonRateS(iLon, iLat, iAlt, iNOP_, iBlock)
+          Reaction = EuvIonRateS(iAlt, iLon, iLat, iNOP_, iBlock)
 
           IonSources(iNOP_) = IonSources(iNOP_) + Reaction
           NeutralLosses(iNO_) = NeutralLosses(iNO_) + Reaction
@@ -1898,11 +1898,11 @@ subroutine calc_chemistry(iBlock)
 
           ! Add Chapman ~ optical depth, without this there's no SZA dep and GITM
           ! photodissociates NO at the full rate. 0.5e26 is the "shadow"
-          if (Chapman(iLon, iLat, iAlt, iO2_, iBlock) >= 0.5*ChapmanShadow) then
+          if (Chapman(iAlt, iLon, iLat, iO2_, iBlock) >= 0.5*ChapmanShadow) then
             rr = 0.0
           else
             rr = 4.5e-6*(1 + 0.11*(f107NO - 65)/165) &
-                 *exp(-1.e-8*(Chapman(iLon, iLat, iAlt, iO2_, iBlock)*1.e-4)**0.38)
+                 *exp(-1.e-8*(Chapman(iAlt, iLon, iLat, iO2_, iBlock)*1.e-4)**0.38)
           endif
 
           Reaction = rr*Neutrals(iNO_)
@@ -2326,22 +2326,22 @@ subroutine calc_chemistry(iBlock)
 
           enddo
 
-          ChemicalHeatingRate(iLon, iLat, iAlt) = &
-            ChemicalHeatingRate(iLon, iLat, iAlt) + &
+          ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) = &
+            ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) + &
             ChemicalHeatingSub*DtSub + &
             ChemicalHeatingSubI*DtSub
 
-          ChemicalHeatingRateIon(iLon, iLat, iAlt) = &
+          ChemicalHeatingRateIon(iAlt, iLon, iLat, iBlock) = &
             0.0
-!                   ChemicalHeatingRateIon(iLon,iLat,iAlt) + &
+!                   ChemicalHeatingRateIon(iAlt,iLon,iLat) + &
 !                   ChemicalHeatingSubI * DtSub
 
-          ChemicalHeatingRateEle(iLon, iLat, iAlt) = &
-            ChemicalHeatingRateEle(iLon, iLat, iAlt) + &
+          ChemicalHeatingRateEle(iAlt, iLon, iLat, iBlock) = &
+            ChemicalHeatingRateEle(iAlt, iLon, iLat, iBlock) + &
             ChemicalHeatingSubE*DtSub
 
-          ChemicalHeatingSpecies(iLon, iLat, iAlt, :) = &
-            ChemicalHeatingSpecies(iLon, iLat, iAlt, :) + &
+          ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) = &
+            ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) + &
             ChemicalHeatingS*DtSub
 
           EmissionTotal = EmissionTotal + Emission(:)*DtSub
@@ -2371,11 +2371,11 @@ subroutine calc_chemistry(iBlock)
 
         enddo
 
-        IDensityS(iLon, iLat, iAlt, :, iBlock) = Ions
-        NDensityS(iLon, iLat, iAlt, :, iBlock) = Neutrals
+        IDensityS(iAlt, iLon, iLat, :, iBlock) = Ions
+        NDensityS(iAlt, iLon, iLat, :, iBlock) = Neutrals
 
-        Emissions(iLon, iLat, iAlt, :, iBlock) = &
-          Emissions(iLon, iLat, iAlt, :, iBlock) + EmissionTotal
+        Emissions(iAlt, iLon, iLat, :, iBlock) = &
+          Emissions(iAlt, iLon, iLat, :, iBlock) + EmissionTotal
 
         if (DoCheckForNans) then
           do iNeutral = 1, nSpeciesTotal
@@ -2386,30 +2386,30 @@ subroutine calc_chemistry(iBlock)
           enddo
         endif
 
-        ChemicalHeating2d(iLon, iLat) = &
-          ChemicalHeating2d(iLon, iLat) + &
-          ChemicalHeatingRate(iLon, iLat, iAlt)* &
+        ChemicalHeating2d(iLon, iLat, iBlock) = &
+          ChemicalHeating2d(iLon, iLat, iBlock) + &
+          ChemicalHeatingRate(iAlt, iLon, iLat, iBlock)* &
           Element_Charge* &
-          dAlt_GB(iLon, iLat, iAlt, iBlock)
+          dAlt_GB(iAlt, iLon, iLat, iBlock)
 
       enddo ! Alt
-    enddo ! Lat
-  enddo ! Lon
+    enddo ! Lon
+  enddo ! Lat
 
-  ChemicalHeatingRate(:, :, :) = &
-    ChemicalHeatingRate(:, :, :)*Element_Charge/ &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)/cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  ChemicalHeatingRate(:, :, :, iBlock) = &
+    ChemicalHeatingRate(:, :, :, iBlock)*Element_Charge/ &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
-  ChemicalHeatingRateIon(:, :, :) = &
-    ChemicalHeatingRateIon(:, :, :)*Element_Charge
+  ChemicalHeatingRateIon(:, :, :, iBlock) = &
+    ChemicalHeatingRateIon(:, :, :, iBlock)*Element_Charge
 
-  ChemicalHeatingSpecies = ChemicalHeatingSpecies*Element_Charge
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = ChemicalHeatingSpecies(:, :, :, :, iBlock)*Element_Charge
 
   if (iDebugLevel > 3) then
     do iIon = 1, nIons
       write(*, *) "====> calc_chemistry: Max Ion Density: ", iIon, &
-        maxval(IDensityS(1:nLons, 1:nLats, (nAlts*4)/5, iIon, iBlock))
+        maxval(IDensityS((nAlts*4)/5, 1:nLons, 1:nLats, iIon, iBlock))
     enddo
   endif
 

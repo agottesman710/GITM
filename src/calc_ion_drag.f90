@@ -11,14 +11,14 @@ subroutine calc_ion_drag(iBlock)
   integer, intent(in) :: iBlock
   integer :: iErr, iSpecies, iDir
 
-  real :: tmp(nLons, nLats, nAlts)
-  real :: RhoI(nLons, nLats, nAlts)
+  real :: tmp(nAlts, nLons, nLats)
+  real :: RhoI(nAlts, nLons, nLats)
 
   if (iDebugLevel > 4) write(*, *) "=====> Ion Drag", iproc
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
 
-  RhoI = IDensityS(1:nLons, 1:nLats, 1:nAlts, ie_, iBlock)* &
-         MeanIonMass(1:nLons, 1:nLats, 1:nAlts)
+  RhoI = IDensityS(1:nAlts, 1:nLons, 1:nLats, ie_, iBlock)* &
+         MeanIonMass(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   !
   ! This method should work, but seems to be way, way too strong, and I don't know why:
@@ -28,43 +28,43 @@ subroutine calc_ion_drag(iBlock)
 !
 !     do iSpecies = 1, nSpecies
 !
-!        Weight = Mass(iSpecies) * NDensityS(1:nLons,1:nLats,1:nAlts,iSpecies,iBlock) / &
-!             Rho(1:nLons,1:nLats,1:nAlts,iBlock)
+!        Weight = Mass(iSpecies) * NDensityS(1:nAlts,1:nLons,1:nLats,iSpecies,iBlock) / &
+!             Rho(1:nAlts,1:nLons,1:nLats,iBlock)
 !
 !        do iIon = 1, nIons-1
 !
 !           ! Generalize to use all collisions, AJR - Nov. 3, 2019
 !
 !           tmp = &
-!                IonCollisions(1:nLons,1:nLats,1:nAlts,iIon,iSpecies) * &
-!                IDensityS(1:nLons,1:nLats,1:nAlts,iIon,iBlock) * MassI(iIon) / &
-!                (NDensityS(1:nLons,1:nLats,1:nAlts,iSpecies,iBlock) * Mass(iSpecies))
+!                IonCollisions(1:nAlts,1:nLons,1:nLats,iIon,iSpecies,iBlock) * &
+!                IDensityS(1:nAlts,1:nLons,1:nLats,iIon,iBlock) * MassI(iIon) / &
+!                (NDensityS(1:nAlts,1:nLons,1:nLats,iSpecies,iBlock) * Mass(iSpecies))
 !
 !           do iDir = 1, 3
-!              IonDrag(:,:,:,iDir) = IonDrag(:,:,:,iDir) + &
+!              IonDrag(:,:,:,iDir,iBlock) = IonDrag(:,:,:,iDir,iBlock) + &
 !                   tmp * &
-!                   (IVelocity(1:nLons,1:nLats,1:nAlts,iDir,iBlock) - &
-!                   Velocity(1:nLons,1:nLats,1:nAlts,iDir,iBlock)) * &
+!                   (IVelocity(1:nAlts,1:nLons,1:nLats,iDir,iBlock) - &
+!                   Velocity(1:nAlts,1:nLons,1:nLats,iDir,iBlock)) * &
 !                   Weight
 !           enddo
 !
-!           VerticalIonDrag(:,:,:,iSpecies) = VerticalIonDrag(:,:,:,iSpecies) + &
+!           VerticalIonDrag(:,:,:,iSpecies,iBlock) = VerticalIonDrag(:,:,:,iSpecies,iBlock) + &
 !                tmp * &
-!                (IVelocity(1:nLons,1:nLats,1:nAlts,iUp_,iBlock) - &
-!                VerticalVelocity(1:nLons,1:nLats,1:nAlts,iSpecies,iBlock))
+!                (IVelocity(1:nAlts,1:nLons,1:nLats,iUp_,iBlock) - &
+!                VerticalVelocity(1:nAlts,1:nLons,1:nLats,iSpecies,iBlock))
 !
 !        enddo
 !     enddo
 !
 !  endif
 
-  tmp = Collisions(1:nLons, 1:nLats, 1:nAlts, iVIN_)* &
-        RhoI/Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  tmp = Collisions(1:nAlts, 1:nLons, 1:nLats, iVIN_, iBlock)* &
+        RhoI/Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
   do iDir = 1, 3
-    IonDrag(:, :, :, iDir) = tmp* &
-                             (IVelocity(1:nLons, 1:nLats, 1:nAlts, iDir, iBlock) - &
-                              Velocity(1:nLons, 1:nLats, 1:nAlts, iDir, iBlock))
+    IonDrag(:, :, :, iDir, iBlock) = tmp* &
+                                     (IVelocity(1:nAlts, 1:nLons, 1:nLats, iDir, iBlock) - &
+                                      Velocity(1:nAlts, 1:nLons, 1:nLats, iDir, iBlock))
   enddo
 
   ! F_iondrag = rho_i/rho * Vis * (Ui-Un)
@@ -72,16 +72,16 @@ subroutine calc_ion_drag(iBlock)
 
   do iSpecies = 1, nSpecies
 
-    tmp = Collisions(1:nLons, 1:nLats, 1:nAlts, iVIN_)* &
+    tmp = Collisions(1:nAlts, 1:nLons, 1:nLats, iVIN_, iBlock)* &
           RhoI/ &
           (Mass(iSpecies)* &
-           NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock))* &
-          (NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)/ &
-           NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock))
+           NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock))* &
+          (NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)/ &
+           NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock))
 
-    VerticalIonDrag(:, :, :, iSpecies) = tmp* &
-                                         (IVelocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) - &
-                                          VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock))
+    VerticalIonDrag(:, :, :, iSpecies, iBlock) = tmp* &
+                                                 (IVelocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) - &
+                                                  VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock))
 
   enddo
 

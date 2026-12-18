@@ -10,7 +10,7 @@ subroutine aurora(iBlock)
   use ModConstants
   use ModUserGITM
   use ModErrors
-  use ModIE
+  use ModIEGITM
   use ModMpi
   use ModIndicesInterfaces
   use ModElectrodynamics, only: IEModel_
@@ -20,7 +20,7 @@ subroutine aurora(iBlock)
   integer, intent(in) :: iBlock
 
   real :: Q0
-  integer :: i, j, n, iError, iErr, iEnergy
+  integer :: iLat, iLon, n, iError, iErr, iEnergy
   logical :: HasSomeAurora
   real, dimension(ED_N_Energies) :: &
     e_diffuse_ED_flux, i_diffuse_ED_flux, mono_ED_flux, wave_ED_flux, &
@@ -28,51 +28,41 @@ subroutine aurora(iBlock)
 
   real :: power
 
-  real, dimension(nLons, nLats, nAlts) :: temp, AuroralBulkIonRate
+  real, dimension(nAlts, nLons, nLats) :: temp, AuroralBulkIonRate
 
-  logical :: IsFirstTime(nBlocksMax) = .true.
+  logical, allocatable, save :: IsFirstTime(:)  ! (nBlocksMax), .true. at first
+  ! Blocks created by AMR (iNewGrid changed) are recomputed at once
+  logical, allocatable, save :: DoRefresh_B(:)  ! (nBlocksMax)
+  integer :: iLastGrid = 0
+
+  if (.not. allocated(IsFirstTime)) then
+    allocate(IsFirstTime(nBlocksMax), DoRefresh_B(nBlocksMax))
+    IsFirstTime = .true.
+    DoRefresh_B = .false.
+  endif
+
+  if (iLastGrid /= iNewGrid) then
+    DoRefresh_B = .true.
+    iLastGrid = iNewGrid
+  endif
 
   if (IsFirstTime(iBlock)) then
     call initialize_fang_arrays
   else
     if (floor((tSimulation - dT)/dTAurora) == &
-        floor(tSimulation/dTAurora)) return
+        floor(tSimulation/dTAurora) .and. .not. DoRefresh_B(iBlock)) return
   endif
+  DoRefresh_B(iBlock) = .false.
 
   AuroralBulkIonRate = 0.0
-  AuroralIonRateS = 0.0
+  AuroralIonRateS(:, :, :, :, iBlock) = 0.0
 
   call report("Aurora", 1)
   call start_timing("Aurora")
 
-  if (iBlock == 1) then
-    HemisphericPowerNorth = 0.0
-    HemisphericPowerSouth = 0.0
-  endif
-
-  if (NormalizeAuroraToHP) then
-
-    ! Let's scale our hemispheric power so it is roughly the same as what
-    ! is measured.
-
-    call NormalizeDiffuseAuroraToHP
-
-  endif
-
-  ! Reset the hemispheric power
-
-  if (iBlock == 1) then
-    HemisphericPowerNorth = 0.0
-    HemisphericPowerSouth = 0.0
-    HemisphericPowerNorth_diffuse = 0.0
-    HemisphericPowerSouth_diffuse = 0.0
-    HemisphericPowerNorth_wave = 0.0
-    HemisphericPowerSouth_wave = 0.0
-    HemisphericPowerSouth_mono = 0.0
-    HemisphericPowerNorth_mono = 0.0
-    HemisphericPowerNorth_ion = 0.0
-    HemisphericPowerSouth_ion = 0.0
-  endif
+  ! The hemispheric powers are reset, and the diffuse aurora of all local
+  ! blocks is normalized to the HP index, by prepare_aurora, which
+  ! add_sources calls once before the block loop.
 
   if (iProc == 0 .and. AveEFactor /= 1.0 .and. IsFirstTime(iBlock)) then
     write(*, *) "Reminder / Warning!!!"
@@ -86,10 +76,10 @@ subroutine aurora(iBlock)
     write(*, *) " --> kappa : ", AuroraKappa
   endif
 
-  do i = 1, nLats
-    do j = 1, nLons
+  do iLat = 1, nLats
+    do iLon = 1, nLons
 
-      UserData2d(j, i, 1, 2:nUserOutputs, iBlock) = 0.0
+      UserData2d(1, iLon, iLat, 2:nUserOutputs, iBlock) = 0.0
 
       e_diffuse_ED_flux = 0.0
       i_diffuse_ED_flux = 0.0
@@ -99,37 +89,37 @@ subroutine aurora(iBlock)
       HasSomeAurora = .false.
 
       ! For diffuse auroral models (default)
-      if (ElectronEnergyFluxDiffuse(j, i) > 0.001 &
-          .and. ElectronAverageEnergyDiffuse(j, i) > 0.01 &
-          .and. ElectronAverageEnergyDiffuse(j, i) < MaxAveEAurora &
+      if (ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) > 0.001 &
+          .and. ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) > 0.01 &
+          .and. ElectronAverageEnergyDiffuse(iLon, iLat, iBlock) < MaxAveEAurora &
           .and. UseDiffuseAurora &
           ) then
-        call do_diffuse_aurora(ElectronEnergyFluxDiffuse(j, i), &
-                               ElectronAverageEnergyDiffuse(j, i), &
+        call do_diffuse_aurora(ElectronEnergyFluxDiffuse(iLon, iLat, iBlock), &
+                               ElectronAverageEnergyDiffuse(iLon, iLat, iBlock), &
                                e_diffuse_ED_flux)
         HasSomeAurora = .true.
       endif
 
-      if (IonEnergyFlux(j, i) > 0.001 &
-          .and. IonAverageEnergy(j, i) > 0.1 &
-          .and. IonAverageEnergy(j, i) < MaxAveEAurora &
+      if (IonEnergyFlux(iLon, iLat, iBlock) > 0.001 &
+          .and. IonAverageEnergy(iLon, iLat, iBlock) > 0.1 &
+          .and. IonAverageEnergy(iLon, iLat, iBlock) < MaxAveEAurora &
           .and. UseIonAurora &
           ) then
-        call do_diffuse_aurora(IonEnergyFlux(j, i), &
-                               IonAverageEnergy(j, i), &
+        call do_diffuse_aurora(IonEnergyFlux(iLon, iLat, iBlock), &
+                               IonAverageEnergy(iLon, iLat, iBlock), &
                                i_diffuse_ED_flux)
         HasSomeAurora = .true.
       endif
 
       ! Monoenergetic aurora
       if (UseMonoAurora &
-          .and. ElectronAverageEnergyMono(j, i) > 0.1 &
-          .and. ElectronEnergyFluxMono(j, i) > 0.1 &
-          .and. ElectronAverageEnergyMono(j, i) < MaxAveEAurora &
+          .and. ElectronAverageEnergyMono(iLon, iLat, iBlock) > 0.1 &
+          .and. ElectronEnergyFluxMono(iLon, iLat, iBlock) > 0.1 &
+          .and. ElectronAverageEnergyMono(iLon, iLat, iBlock) < MaxAveEAurora &
           ) then
         if (HasSomeAurora .or. AllowAurWODiffuse) then
-          call do_mono_aurora(ElectronEnergyFluxMono(j, i), &
-                              ElectronAverageEnergyMono(j, i), &
+          call do_mono_aurora(ElectronEnergyFluxMono(iLon, iLat, iBlock), &
+                              ElectronAverageEnergyMono(iLon, iLat, iBlock), &
                               mono_ED_flux)
           ! Allow mono flux to reach calc_fang_rates
           HasSomeAurora = .true.
@@ -139,13 +129,13 @@ subroutine aurora(iBlock)
 
       ! Wave (broadband) aurora
       if (UseWaveAurora &
-          .and. ElectronEnergyFluxWave(j, i) > 0.1 &
-          .and. ElectronAverageEnergyWave(j, i) > 0.1 &
-          .and. ElectronAverageEnergyWave(j, i) < MaxAveEAurora &
+          .and. ElectronEnergyFluxWave(iLon, iLat, iBlock) > 0.1 &
+          .and. ElectronAverageEnergyWave(iLon, iLat, iBlock) > 0.1 &
+          .and. ElectronAverageEnergyWave(iLon, iLat, iBlock) < MaxAveEAurora &
           ) then
         if (HasSomeAurora .or. AllowAurWODiffuse) then
-          call do_wave_aurora(ElectronEnergyFluxWave(j, i), &
-                              ElectronAverageEnergyWave(j, i), &
+          call do_wave_aurora(ElectronEnergyFluxWave(iLon, iLat, iBlock), &
+                              ElectronAverageEnergyWave(iLon, iLat, iBlock), &
                               wave_ED_flux)
           ! Allow wave flux to reach calc_fang_rates
           HasSomeAurora = .true.
@@ -157,8 +147,24 @@ subroutine aurora(iBlock)
         ED_Ion_EnergyFlux(n) = i_diffuse_ED_flux(n) ! for consistency
       enddo
 
+      if (UseSpectrumAurora) then
+        ! The SWMF precipitation spectrum: number flux (#/m2/s per bin) to
+        ! energy flux (eV/cm2/s per bin); 1e4 is for m-2 to cm-2
+        ED_EnergyFlux(:) = ED_EnergyFlux(:) + &
+                           eSpectralFlux(iLon, iLat, :, iBlock)*ED_Energies(:)/1.0e4
+        ED_Ion_EnergyFlux(:) = ED_Ion_EnergyFlux(:) + &
+                               iSpectralFlux(iLon, iLat, :, iBlock)*ED_Energies(:)/1.0e4
+        if ((maxval(ED_EnergyFlux) > 0.) .or. (maxval(ED_Ion_EnergyFlux) > 0.)) &
+          HasSomeAurora = .true.
+        if ((iProc == 1) .and. (iDebugLevel >= 2)) then
+          write(*, *) '====> SPECTRUM Aurora'
+          write(*, *) '=====>> max/min e- ', maxval(ED_EnergyFlux), minval(ED_EnergyFlux)
+          write(*, *) '=====>> max/min ion ', maxval(ED_ion_EnergyFlux), minval(ED_ION_EnergyFlux)
+        endif
+      endif
+
       if (HasSomeAurora) &
-        call calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
+        call calc_fang_rates(iLon, iLat, iBlock, AuroralBulkIonRate)
 
     enddo
   enddo
@@ -169,23 +175,23 @@ subroutine aurora(iBlock)
   ! independent of [O]. The He value defaults to 0.14 but is adjustable
   ! and/or toggle-able via #HEAURORA
 
-  temp = 0.92*NDensityS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock) + &
-         1.00*NDensityS(1:nLons, 1:nLats, 1:nAlts, iO2_, iBlock) + &
-         0.56*NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock) + &
-         HeAuroraFactor*NDensityS(1:nLons, 1:nLats, 1:nAlts, iHe_, iBlock)
+  temp = 0.92*NDensityS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock) + &
+         1.00*NDensityS(1:nAlts, 1:nLons, 1:nLats, iO2_, iBlock) + &
+         0.56*NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock) + &
+         HeAuroraFactor*NDensityS(1:nAlts, 1:nLons, 1:nLats, iHe_, iBlock)
 
   AuroralIonRateS(:, :, :, iO_3P_, iBlock) = &
     0.56*AuroralBulkIonRate* &
-    NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock)/temp
+    NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock)/temp
   AuroralIonRateS(:, :, :, iO2_, iBlock) = &
     1.00*AuroralBulkIonRate* &
-    NDensityS(1:nLons, 1:nLats, 1:nAlts, iO2_, iBlock)/temp
+    NDensityS(1:nAlts, 1:nLons, 1:nLats, iO2_, iBlock)/temp
   AuroralIonRateS(:, :, :, iN2_, iBlock) = &
     0.92*AuroralBulkIonRate* &
-    NDensityS(1:nLons, 1:nLats, 1:nAlts, iN2_, iBlock)/temp
+    NDensityS(1:nAlts, 1:nLons, 1:nLats, iN2_, iBlock)/temp
   AuroralIonRateS(:, :, :, iHe_, iBlock) = &
     HeAuroraFactor*AuroralBulkIonRate* &
-    NDensityS(1:nLons, 1:nLats, 1:nAlts, iHe_, iBlock)/temp
+    NDensityS(1:nAlts, 1:nLons, 1:nLats, iHe_, iBlock)/temp
 
   IsFirstTime(iBlock) = .false.
 
@@ -203,6 +209,7 @@ contains
   ! - This is for Newell diffuse, or all other auroral models
   ! --------------------------
   subroutine do_diffuse_aurora(eflux_ergs, av_kev, diff_ED_Energy_Flux)
+    use ModGitmGeometry, only: iDirJ_, iDirK_, Latitude_GB, FaceDist_GDB
     real, intent(in) :: av_kev, eflux_ergs
     real, intent(inout), dimension(:) :: diff_ED_Energy_Flux
     real :: avee, eflux
@@ -212,10 +219,10 @@ contains
 
     ! 100 * 100 is for (eV/cm2/s -> J/m2/s)
     power = (eflux)*Element_Charge*100.0*100.0* &
-            dLatDist_FB(j, i, iAltIERef, iBlock)* &
-            dLonDist_FB(j, i, iAltIERef, iBlock)
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirK_, iBlock)* &
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirJ_, iBlock)
 
-    if ((latitude(i, iBlock) < 0.0)) then
+    if ((Latitude_GB(iLon, iLat, iBlock) < 0.0)) then
       HemisphericPowerSouth_diffuse = HemisphericPowerSouth_diffuse + power
     else
       HemisphericPowerNorth_diffuse = HemisphericPowerNorth_diffuse + power
@@ -302,6 +309,7 @@ contains
   ! Monoenergetic aurora
   ! --------------------------
   subroutine do_mono_aurora(eflux_ergs, av_kev, Mono_ED_EnergyFlux)
+    use ModGitmGeometry, only: iDirJ_, iDirK_, Latitude_GB, FaceDist_GDB
 
     real, intent(in) :: eflux_ergs, av_kev
     real, intent(inout), dimension(:) :: Mono_ED_EnergyFlux
@@ -311,10 +319,10 @@ contains
     eflux = eflux_ergs*6.242e11  ! ergs/cm2/s -> eV/cm2/s
 
     power = eflux*Element_Charge*100.0*100.0* &    ! (eV/cm2/s -> J/m2/s)
-            dLatDist_FB(j, i, iAltIERef, iBlock)* &
-            dLonDist_FB(j, i, iAltIERef, iBlock)
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirK_, iBlock)* &
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirJ_, iBlock)
 
-    if (latitude(i, iBlock) < 0.0) then
+    if (Latitude_GB(iLon, iLat, iBlock) < 0.0) then
       HemisphericPowerSouth_mono = HemisphericPowerSouth_mono + power
     else
       HemisphericPowerNorth_mono = HemisphericPowerNorth_mono + power
@@ -336,6 +344,7 @@ contains
   ! Wave aurora
   ! --------------------------
   subroutine do_wave_aurora(eflux_ergs, av_kev, wave_EDEnergyFlux)
+    use ModGitmGeometry, only: iDirJ_, iDirK_, Latitude_GB, FaceDist_GDB
     real, intent(in) :: eflux_ergs, av_kev
     real, intent(inout), dimension(:) :: wave_EDEnergyFlux
     real, dimension(ED_N_Energies) :: tmp_wavflux
@@ -346,10 +355,10 @@ contains
     eflux = eflux_ergs*6.242e11  ! ergs/cm2/s -> eV/cm2/s
 
     power = eflux*Element_Charge*100.0*100.0* &    ! (eV/cm2/s -> J/m2/s)
-            dLatDist_FB(j, i, iAltIERef, iBlock)* &
-            dLonDist_FB(j, i, iAltIERef, iBlock)
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirK_, iBlock)* &
+            FaceDist_GDB(iAltIERef, iLon, iLat, iDirJ_, iBlock)
 
-    if (latitude(i, iBlock) < 0.0) then
+    if (Latitude_GB(iLon, iLat, iBlock) < 0.0) then
       HemisphericPowerSouth_wave = HemisphericPowerSouth_wave + power
     else
       HemisphericPowerNorth_wave = HemisphericPowerNorth_wave + power
@@ -386,10 +395,74 @@ contains
     endif
   end subroutine do_wave_aurora
 
+
+end subroutine aurora
+!==============================================================================
+subroutine prepare_aurora
+
+  ! Called once per step by every processor (add_sources), after
+  ! get_potential has filled the aurora of all local blocks and before the
+  ! block loop. When the aurora is refreshed it resets the hemispheric powers
+  ! (summed by aurora(iBlock) over the blocks) and, if NormalizeAuroraToHP,
+  ! normalizes the diffuse aurora of all local blocks to the HP index with
+  ! one set of collectives, so processors with different numbers of blocks
+  ! make the same MPI calls.
+
+  use ModGITM
+  use ModTime, only: tSimulation, CurrentTime
+  use ModInputs
+  use ModConstants
+  use ModErrors
+  use ModIEGITM
+  use ModMpi
+  use ModIndicesInterfaces
+  use ModElectrodynamics, only: IEModel_
+  use ModGitmBatl, only: sum_all_blocks
+
+  implicit none
+
+  logical :: IsFirstTime = .true.
+  integer :: iLastGrid = 0
+  integer :: iBlock, iLat, iLon, iError
+  real :: power
+  !----------------------------------------------------------------------------
+  ! After AMR changed the grid all blocks refresh their aurora (aurora
+  ! and get_potential), so the hemispheric powers are reset as well
+  if (.not. IsFirstTime .and. iLastGrid == iNewGrid) then
+    if (floor((tSimulation - dT)/dTAurora) == &
+        floor(tSimulation/dTAurora)) return
+  endif
+  iLastGrid = iNewGrid
+
+  HemisphericPowerNorth = 0.0
+  HemisphericPowerSouth = 0.0
+
+  ! Let's scale our hemispheric power so it is roughly the same as what
+  ! is measured.
+  if (NormalizeAuroraToHP) call NormalizeDiffuseAuroraToHP
+
+  ! Reset the hemispheric power
+  HemisphericPowerNorth = 0.0
+  HemisphericPowerSouth = 0.0
+  HemisphericPowerNorth_diffuse = 0.0
+  HemisphericPowerSouth_diffuse = 0.0
+  HemisphericPowerNorth_wave = 0.0
+  HemisphericPowerSouth_wave = 0.0
+  HemisphericPowerSouth_mono = 0.0
+  HemisphericPowerNorth_mono = 0.0
+  HemisphericPowerNorth_ion = 0.0
+  HemisphericPowerSouth_ion = 0.0
+
+  IsFirstTime = .false.
+
+contains
+
   subroutine NormalizeDiffuseAuroraToHP
+    use ModGitmGeometry, only: Latitude_GB
 
     real :: hpi_NH, hpi_SH, Hpi
-    real :: LocalVar, HPn, HPs, avepower, ratio, ratio_NH, ratio_SH
+    real :: HPn, HPs, avepower, ratio_NH, ratio_SH
+    real :: HP_VB(2, nBlocksMax), HP_V(2)
     logical :: UseHpAeforFTA
 
     ! FTA is driven by AU/AL, so its HP is not normalized to the HPI index.
@@ -397,43 +470,35 @@ contains
     ! using AE in project_hp_ae
     UseHpAeforFTA = (IEModel_%iAurora_ == iFTA_)
 
-    HPn = 0
-    HPs = 0
-    ! Calculate HP from (diffuse) e- flux
-    call calculate_HP(HPn, HPs)
+    ! Calculate HP from the (diffuse) e- flux of every block and sum over
+    ! all blocks in a fixed order (independent of the decomposition)
+    HP_VB = 0.0
+    do iBlock = 1, nBlocks
+      if (Unused_B(iBlock)) cycle
+      call calculate_HP(HP_VB(1, iBlock), HP_VB(2, iBlock))
+    enddo
+    call sum_all_blocks(2, HP_VB, HP_V)
+    HPn = HP_V(1)/1.0e9
+    HPs = HP_V(2)/1.0e9
 
-    ! Collect all of the powers by summing them together
-    LocalVar = HPn/1.0e9
-    call MPI_REDUCE(LocalVar, HPn, 1, MPI_REAL, MPI_SUM, &
-                    0, iCommGITM, iError)
+    ! Every processor has the same HPn and HPs, so this needs no broadcast
+    ! Average north and south together
+    avepower = (HPn + HPs)/2.0
 
-    LocalVar = HPs/1.0e9
-    call MPI_REDUCE(LocalVar, HPs, 1, MPI_REAL, MPI_SUM, &
-                    0, iCommGITM, iError)
-
-    if (iProc == 0) then
-      ! Average north and south together
-      avepower = (HPn + HPs)/2.0
-
-      if (avepower == 0) then
-        call set_error("AvePower is zero!")
-        avepower = 1.0
-      endif
-
-      ! If we are only have one hemisphere or the other, assign to avepower
-      if (HPs < 0.1*HPn) then
-        avepower = HPn
-        HPs = HPn
-      endif
-      if (HPn < 0.1*HPs) then
-        avepower = HPs
-        HPn = HPs
-      endif
+    if (avepower == 0) then
+      if (iProc == 0) call set_error("AvePower is zero!")
+      avepower = 1.0
     endif
 
-    call MPI_Bcast(avepower, 1, MPI_Real, 0, iCommGITM, ierror)
-    call MPI_Bcast(Hps, 1, MPI_Real, 0, iCommGITM, ierror)
-    call MPI_Bcast(HPn, 1, MPI_Real, 0, iCommGITM, ierror)
+    ! If we are only have one hemisphere or the other, assign to avepower
+    if (HPs < 0.1*HPn) then
+      avepower = HPn
+      HPs = HPn
+    endif
+    if (HPn < 0.1*HPs) then
+      avepower = HPs
+      HPn = HPs
+    endif
 
     if (DoSeparateHPI) then
 
@@ -475,13 +540,13 @@ contains
     endif
 
     if (iDebugLevel >= 0) then
-      if ((iDebugLevel == 0) .and. IsFirstTime(iBlock) .and. .not. doSeparateHPI) then
+      if ((iDebugLevel == 0) .and. IsFirstTime .and. .not. doSeparateHPI) then
         write(*, *) '---------------------------------------------------'
         write(*, *) 'Using auroral normalizing ratios!!! '
         write(*, *) '  -> forcing the HP to be the same in both hemispheres!'
         write(*, *) '  -> no longer reporting!'
         write(*, *) '---------------------------------------------------'
-      elseif ((iDebugLevel == 0) .and. IsFirstTime(iBlock) .and. doSeparateHPI) then
+      elseif ((iDebugLevel == 0) .and. IsFirstTime .and. doSeparateHPI) then
         write(*, *) '---------------------------------------------------'
         write(*, *) 'Using HPI from each hemisphere to normalize aurora!!'
         write(*, *) '  -> Normalizing to mean, then calculating ratios seperately'
@@ -500,16 +565,19 @@ contains
       endif
 
     endif
-    do i = 1, nLats
-      do j = 1, nLons
-        if (ElectronEnergyFluxDiffuse(j, i) > 0.001) then
-          if (latitude(i, iBlock) < 0.0) then
-            ElectronEnergyFluxDiffuse(j, i) = ElectronEnergyFluxDiffuse(j, i)*ratio_sh
+    do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    do iLat = 1, nLats
+      do iLon = 1, nLons
+        if (ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) > 0.001) then
+          if (Latitude_GB(iLon, iLat, iBlock) < 0.0) then
+            ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) = ElectronEnergyFluxDiffuse(iLon, iLat, iBlock)*ratio_sh
           else
-            ElectronEnergyFluxDiffuse(j, i) = ElectronEnergyFluxDiffuse(j, i)*ratio_NH
+            ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) = ElectronEnergyFluxDiffuse(iLon, iLat, iBlock)*ratio_NH
           endif
         endif
       enddo
+    enddo
     enddo
   end subroutine NormalizeDiffuseAuroraToHP
 
@@ -529,6 +597,7 @@ contains
   end subroutine project_hp_ae
 
   subroutine calculate_HP(HPn, HPs)
+    use ModGitmGeometry, only: iDirJ_, iDirK_, Latitude_GB, FaceDist_GDB
     ! Calculate hemispheric power in n/s (NPn, HPs)
     ! Scaling is done in NormalizeDiffuseAuroraToHP
 
@@ -538,20 +607,20 @@ contains
     HPn = 0.0
     HPs = 0.0
 
-    do i = 1, nLats
-      do j = 1, nLons
+    do iLat = 1, nLats
+      do iLon = 1, nLons
 
-        eflx_ergs = ElectronEnergyFluxDiffuse(j, i) !/ (1.0e-7 * 100.0 * 100.0)
+        eflx_ergs = ElectronEnergyFluxDiffuse(iLon, iLat, iBlock) !/ (1.0e-7 * 100.0 * 100.0)
 
         if (eflx_ergs > 0.001) then
           eflux = eflx_ergs*6.242e11  ! ergs/cm2/s -> eV/cm2/s
 
           !(eV/cm2/s -> J/m2/s)
           power = eflux*Element_Charge*100.0*100.0* &
-                  dLatDist_FB(j, i, iAltIERef, iBlock)* &
-                  dLonDist_FB(j, i, iAltIERef, iBlock)
+                  FaceDist_GDB(iAltIERef, iLon, iLat, iDirK_, iBlock)* &
+                  FaceDist_GDB(iAltIERef, iLon, iLat, iDirJ_, iBlock)
 
-          if (latitude(i, iBlock) < 0.0) then
+          if (Latitude_GB(iLon, iLat, iBlock) < 0.0) then
             HPs = HPs + power
           else
             HPn = HPn + power
@@ -564,7 +633,7 @@ contains
 
   end subroutine calculate_HP
 
-end subroutine aurora
+end subroutine prepare_aurora
 
 ! --------------------------------
 ! Initialize the variables necessary to run Fang ED code
@@ -575,6 +644,10 @@ subroutine initialize_fang_arrays
 
   use ModInputs
   use ModSources
+
+  ! aurora calls this once per block (IsFirstTime(iBlock)); the Fang arrays
+  ! are per process, so only allocate/fill them the first time.
+  if (allocated(Fang_Ci)) return
 
   allocate(Fang_Ci(ED_N_Energies, 8), stat=iErr)
   allocate(Fang_y(ED_N_Energies, nAlts), stat=iErr)
@@ -659,15 +732,15 @@ end subroutine initialize_fang_arrays
 ! Calculate energy deposition rates
 ! -----------------------------------------
 
-subroutine calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
-  ! Given (j,i), on an iBlock, calculate AuroralBulkIonRate
+subroutine calc_fang_rates(iLon, iLat, iBlock, AuroralBulkIonRate)
+  ! Given (iLon,iLat), on an iBlock, calculate AuroralBulkIonRate
 
   use ModInputs
   use ModSources
   use ModGITM
 
-  integer, intent(in) :: i, j, iBlock
-  real, dimension(nLons, nLats, nAlts), intent(inout) :: AuroralBulkIonRate
+  integer, intent(in) :: iLat, iLon, iBlock
+  real, dimension(nAlts, nLons, nLats), intent(inout) :: AuroralBulkIonRate
   real :: BulkScaleHeight1d(nAlts)
   real :: fac(nAlts)
   real :: Ci(8) ! e-
@@ -676,10 +749,10 @@ subroutine calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
   real :: Fang_de = 0.035
 
   BulkScaleHeight1d = &
-    Temperature(j, i, 1:nAlts, iBlock) &
-    *TempUnit(j, i, 1:nAlts)*Boltzmanns_Constant &
-    /(-Gravity_GB(j, i, 1:nAlts, iBlock)* &
-      MeanMajorMass(j, i, 1:nAlts))*100.0 ! Convert to cm
+    Temperature(1:nAlts, iLon, iLat, iBlock) &
+    *TempUnit(1:nAlts, iLon, iLat, iBlock)*Boltzmanns_Constant &
+    /(-Gravity_GB(1:nAlts, iLon, iLat, iBlock)* &
+      MeanMajorMass(1:nAlts, iLon, iLat, iBlock))*100.0 ! Convert to cm
 
   do iEnergy = 1, ED_N_Energies
 
@@ -687,8 +760,8 @@ subroutine calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
     ! /1000.0 is conversion from eV to keV
     ! Fang doesn't include the dip angle, be we do.
     Fang_y(iEnergy, :) = 2.0/(ED_Energies(iEnergy)/1000.0)* &
-                         (ColumnIntegralRho(j, i, 1:nAlts)/10.0/6e-6)**0.7
-    !sinDipAngle(j,i,1:nAlts,iBlock) / 6e-6) ** 0.7
+                         (ColumnIntegralRho(1:nAlts, iLon, iLat, iBlock)/10.0/6e-6)**0.7
+    !sinDipAngle(1:nAlts,iLon,iLat,iBlock) / 6e-6) ** 0.7
 
     Ci = Fang_Ci(iEnergy, :)
     Fang_f(iEnergy, :) = &
@@ -703,15 +776,15 @@ subroutine calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
           BulkScaleHeight1d
 
     ! I think that the 1e6 is cm3 to m3
-    AuroralBulkIonRate(j, i, 1:nAlts) = &
-      AuroralBulkIonRate(j, i, 1:nAlts) + 1e6*Fang_f(iEnergy, :)*fac
+    AuroralBulkIonRate(1:nAlts, iLon, iLat) = &
+      AuroralBulkIonRate(1:nAlts, iLon, iLat) + 1e6*Fang_f(iEnergy, :)*fac
 
     if (UseIonAurora) then
 
       ! /10.0 in this statement is for kg/m2 to g/cm2
       ! /1000.0 is conversion from eV to keV
       Fang_Ion_y(iEnergy, :) = 7.5/(ED_Energies(iEnergy)/1000.0)* &
-                               (ColumnIntegralRho(j, i, 1:nAlts)/10.0/1e-4)**0.9
+                               (ColumnIntegralRho(1:nAlts, iLon, iLat, iBlock)/10.0/1e-4)**0.9
 
       Ion_Ci = Fang_Ion_Ci(iEnergy, :)
 
@@ -727,8 +800,8 @@ subroutine calc_fang_rates(j, i, iBlock, AuroralBulkIonRate)
             Fang_de/ &
             BulkScaleHeight1d
 
-      AuroralBulkIonRate(j, i, 1:nAlts) = &
-        AuroralBulkIonRate(j, i, 1:nAlts) + 1e6*Fang_Ion_f(iEnergy, :)*fac
+      AuroralBulkIonRate(1:nAlts, iLon, iLat) = &
+        AuroralBulkIonRate(1:nAlts, iLon, iLat) + 1e6*Fang_Ion_f(iEnergy, :)*fac
 
     endif
 
@@ -746,6 +819,9 @@ subroutine init_energy_deposition()
   ! temporary
   real, dimension(ED_N_Energies):: energy_edges
   real ed_max_energy, ed_min_energy, de, logmin
+
+  ! Called from initialize_gitm and from the aurora initialization
+  if (allocated(ED_Energies)) RETURN
 
   allocate(ED_Energies(ED_N_Energies), stat=ierr)
   allocate(ED_EnergyFlux(ED_N_Energies), stat=ierr)

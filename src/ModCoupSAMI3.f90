@@ -27,6 +27,7 @@ contains
     use ModMpi
     use ModPlanet
     use coup_mod, only: nParams
+    use ModGitmGeometry, only: Longitude_GB, Latitude_GB
     implicit none
 
     real, allocatable :: GITMLons(:)
@@ -37,6 +38,7 @@ contains
     real, allocatable :: Longitude0(:, :)
 
     integer :: iLon, iBlock, iLat, iAlt
+    integer :: iLonOffset, iLatOffset, iAltOffset
     integer :: iError
     integer :: loc(7)
     integer :: iParam, ip
@@ -65,7 +67,7 @@ contains
     !            Longitude0(iLon,iBlock) = Longitude(iLon,iBlock)
 
     !            if (CorotationAddedC) then
-    !                Longitude0(iLon,iBlock) = Longitude0(iLon,iBlock)+LocalTime(iLon)*15.0
+    !                Longitude0(iLon,iBlock) = Longitude0(iLon,iBlock)+LocalTime(iLon,iBlock)*15.0
     !                Longitude0(iLon,iBlock) = mod(Longitude0(iLon,iBlock),360.0)
     !            endif
     !   enddo
@@ -87,52 +89,59 @@ contains
             iNO_/)
 
     do iBlock = 1, nBlocks
-      do iParam = 1, 7
-        GITMVars(iParam, &
-                 (iBlock - 1)*(nLons + 4) - 1:iBlock*(nLons + 4) - 2, &
-                 (iBlock - 1)*(nLats + 4) - 1:iBlock*(nLats + 4) - 2, &
-                 (iBlock - 1)*(nAlts + 4) - 1:iBlock*(nAlts + 4) - 2) = &
-          NDensityS(:, :, :, loc(iParam), iBlock)
+      if (Unused_B(iBlock)) cycle
+      ! GITMVars keeps the (nParams, lon, lat, alt) layout that SAMI3
+      ! expects; the GITM arrays are (alt, lon, lat, ..., iBlock).
+      iLonOffset = (iBlock - 1)*(nLons + 4)
+      iLatOffset = (iBlock - 1)*(nLats + 4)
+      iAltOffset = (iBlock - 1)*(nAlts + 4)
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
+          do iAlt = -1, nAlts + 2
+            do iParam = 1, 7
+              GITMVars(iParam, iLonOffset + iLon, iLatOffset + iLat, &
+                       iAltOffset + iAlt) = &
+                NDensityS(iAlt, iLon, iLat, loc(iParam), iBlock)
+            enddo
+
+            GITMVars(8, iLonOffset + iLon, iLatOffset + iLat, &
+                     iAltOffset + iAlt) = &
+              Temperature(iAlt, iLon, iLat, iBlock)* &
+              TempUnit(iAlt, iLon, iLat, iBlock)
+
+            GITMVars(9, iLonOffset + iLon, iLatOffset + iLat, &
+                     iAltOffset + iAlt) = &
+              Velocity(iAlt, iLon, iLat, iEast_, iBlock)
+            GITMVars(10, iLonOffset + iLon, iLatOffset + iLat, &
+                     iAltOffset + iAlt) = &
+              Velocity(iAlt, iLon, iLat, iNorth_, iBlock)
+          enddo
+        enddo
       enddo
 
-      GITMVars(8, &
-               (iBlock - 1)*(nLons + 4) - 1:iBlock*(nLons + 4) - 2, &
-               (iBlock - 1)*(nLats + 4) - 1:iBlock*(nLats + 4) - 2, &
-               (iBlock - 1)*(nAlts + 4) - 1:iBlock*(nAlts + 4) - 2) = &
-        Temperature(:, :, :, iBlock)*TempUnit(:, :, :)
-
-      GITMVars(9, &
-               (iBlock - 1)*(nLons + 4) - 1:iBlock*(nLons + 4) - 2, &
-               (iBlock - 1)*(nLats + 4) - 1:iBlock*(nLats + 4) - 2, &
-               (iBlock - 1)*(nAlts + 4) - 1:iBlock*(nAlts + 4) - 2) = &
-        Velocity(:, :, :, iEast_, iBlock)
-      GITMVars(10, &
-               (iBlock - 1)*(nLons + 4) - 1:iBlock*(nLons + 4) - 2, &
-               (iBlock - 1)*(nLats + 4) - 1:iBlock*(nLats + 4) - 2, &
-               (iBlock - 1)*(nAlts + 4) - 1:iBlock*(nAlts + 4) - 2) = &
-        Velocity(:, :, :, iNorth_, iBlock)
-
+      ! The coupling uses the longitude row and latitude column of the
+      ! block (rlonlat)
       GITMLons((iBlock - 1)*(nLons + 4) - 1:iBlock*(nLons + 4) - 2) = &
-        Longitude(:, iBlock)
+        Longitude_GB(:, 1, iBlock)
 
       GITMLats((iBlock - 1)*(nLats + 4) - 1:iBlock*(nLats + 4) - 2) = &
-        Latitude(:, iBlock)
+        Latitude_GB(1, :, iBlock)
 
       GITMAlts((iBlock - 1)*(nAlts + 4) - 1:iBlock*(nAlts + 4) - 2) = &
-        Altitude_GB(1, 1, :, iBlock)
+        Altitude_GB(:, 1, 1, iBlock)
 
       do iLon = -1, nLons + 2
         GITMVars(11, (iBlock - 1)*(nLons + 4) + iLon, :, :) = &
-          Longitude(iLon, iBlock)
+          Longitude_GB(iLon, 1, iBlock)
       enddo
 
       do iLat = -1, nLats + 2
         GITMVars(12, :, (iBlock - 1)*(nLats + 4) + iLat, :) = &
-          Latitude(iLat, iBlock)
+          Latitude_GB(1, iLat, iBlock)
       enddo
       do iAlt = -1, nAlts + 2
         GITMVars(13, :, :, (iBlock - 1)*(nAlts + 4) + iAlt) = &
-          Altitude_GB(1, 1, iAlt, iBlock)
+          Altitude_GB(iAlt, 1, 1, iBlock)
       enddo
     enddo
 
@@ -211,16 +220,16 @@ contains
 
     if (IsFirstTime) then
 
-      allocate(InterpFactors(7, -1:nLons + 2, -1:nLats + 2, 1:nAlts))
-      allocate(InterpIndex(8, -1:nLons + 2, -1:nLats + 2, 1:nAlts))
+      allocate(InterpFactors(7, 1:nAlts, -1:nLons + 2, -1:nLats + 2))
+      allocate(InterpIndex(8, 1:nAlts, -1:nLons + 2, -1:nLats + 2))
 
-      do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
           do iAlt = 1, nAlts
 
-            gitm_mlon = MLongitude(iLon, iLat, iAlt, iBlock)
-            gitm_mlat = MLatitude(iLon, iLat, iAlt, iBlock)
-            gitm_alt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+            gitm_mlon = MLongitude(iAlt, iLon, iLat, iBlock)
+            gitm_mlat = MLatitude(iAlt, iLon, iLat, iBlock)
+            gitm_alt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
 
             if (gitm_mlon < 0) gitm_mlon = gitm_mlon + 360.0
 
@@ -228,14 +237,14 @@ contains
 
             call get_index_8points_3
 
-            InterpIndex(1, iLon, iLat, iAlt) = i0
-            InterpIndex(2, iLon, iLat, iAlt) = j0
-            InterpIndex(3, iLon, iLat, iAlt) = k0
-            InterpIndex(4, iLon, iLat, iAlt) = l0
-            InterpIndex(5, iLon, iLat, iAlt) = i1
-            InterpIndex(6, iLon, iLat, iAlt) = j1
-            InterpIndex(7, iLon, iLat, iAlt) = k1
-            InterpIndex(8, iLon, iLat, iAlt) = l1
+            InterpIndex(1, iAlt, iLon, iLat) = i0
+            InterpIndex(2, iAlt, iLon, iLat) = j0
+            InterpIndex(3, iAlt, iLon, iLat) = k0
+            InterpIndex(4, iAlt, iLon, iLat) = l0
+            InterpIndex(5, iAlt, iLon, iLat) = i1
+            InterpIndex(6, iAlt, iLon, iLat) = j1
+            InterpIndex(7, iAlt, iLon, iLat) = k1
+            InterpIndex(8, iAlt, iLon, iLat) = l1
 
             if ((j0 > 0) .and. (k0 > 0) .and. (l0 > 0)) then
 
@@ -246,13 +255,13 @@ contains
                 print *, '===>> Dist', iLon, iLat, iAlt, xd00, xd01, xd10, xd11, yd0, yd1, zd
                 stop
               endif
-              InterpFactors(1, iLon, iLat, iAlt) = xd00
-              InterpFactors(2, iLon, iLat, iAlt) = xd01
-              InterpFactors(3, iLon, iLat, iAlt) = xd10
-              InterpFactors(4, iLon, iLat, iAlt) = xd11
-              InterpFactors(5, iLon, iLat, iAlt) = yd0
-              InterpFactors(6, iLon, iLat, iAlt) = yd1
-              InterpFactors(7, iLon, iLat, iAlt) = zd
+              InterpFactors(1, iAlt, iLon, iLat) = xd00
+              InterpFactors(2, iAlt, iLon, iLat) = xd01
+              InterpFactors(3, iAlt, iLon, iLat) = xd10
+              InterpFactors(4, iAlt, iLon, iLat) = xd11
+              InterpFactors(5, iAlt, iLon, iLat) = yd0
+              InterpFactors(6, iAlt, iLon, iLat) = yd1
+              InterpFactors(7, iAlt, iLon, iLat) = zd
 
             endif
 
@@ -274,8 +283,8 @@ contains
     !   do iLon = -1,nLons+2
     !      do iLat = -1, nLats+2
     !         do iAlt = 1, nAlts
-    !            GitmLons(iPoint) = LocalTime(iLon)*15.0
-    !            if (iAlt == 1 .and. iLat == 1) write(*,*) iLon, LocalTime(iLon), GitmLons(iPoint)
+    !            GitmLons(iPoint) = LocalTime(iLon,iBlock)*15.0
+    !            if (iAlt == 1 .and. iLat == 1) write(*,*) iLon, LocalTime(iLon,iBlock), GitmLons(iPoint)
     !            iPoint = iPoint + 1
     !         enddo
     !      enddo
@@ -285,45 +294,45 @@ contains
 
     locgitm = (/iHP_, iO_4SP_, iNOP_, iO2P_, iHeP_/)
 
-    do iLon = -1, nLons + 2
-      do iLat = -1, nLats + 2
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
         do iAlt = 1, nAlts
 
           !gitm_mlon = Longitude(iLon,iBlock)/pi*180.0
           !gitm_mlat = Latitude(iLat,iBlock)/pi*180.0
-          !gitm_alt = Altitude_GB(iLon,iLat,iAlt,iBlock)/1000.0
+          !gitm_alt = Altitude_GB(iAlt,iLon,iLat,iBlock)/1000.0
 
-          gitm_mlon = MLongitude(iLon, iLat, iAlt, iBlock)
-          gitm_mlat = MLatitude(iLon, iLat, iAlt, iBlock)
-          gitm_alt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+          gitm_mlon = MLongitude(iAlt, iLon, iLat, iBlock)
+          gitm_mlat = MLatitude(iAlt, iLon, iLat, iBlock)
+          gitm_alt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
 
           !print*,'===>> Magnetic Lon/Lat b',gitm_mlon,gitm_mlat,gitm_alt
           if (gitm_mlon < 0) gitm_mlon = gitm_mlon + 360.0
 
           !if (CorotationAddedC) then
           !
-          !    gitm_mlon =  gitm_mlon + LocalTime(iLon)*15.0
+          !    gitm_mlon =  gitm_mlon + LocalTime(iLon,iBlock)*15.0
           !    gitm_mlon = mod(gitm_mlon,360.0)
           !endif
 
           alttmp = gitm_alt + re
 
-          i0 = InterpIndex(1, iLon, iLat, iAlt)
-          j0 = InterpIndex(2, iLon, iLat, iAlt)
-          k0 = InterpIndex(3, iLon, iLat, iAlt)
-          l0 = InterpIndex(4, iLon, iLat, iAlt)
+          i0 = InterpIndex(1, iAlt, iLon, iLat)
+          j0 = InterpIndex(2, iAlt, iLon, iLat)
+          k0 = InterpIndex(3, iAlt, iLon, iLat)
+          l0 = InterpIndex(4, iAlt, iLon, iLat)
 
           if ((j0 > 0) .and. (k0 > 0) .and. (l0 > 0)) then
 
-            i1 = InterpIndex(5, iLon, iLat, iAlt)
-            j1 = InterpIndex(6, iLon, iLat, iAlt)
-            k1 = InterpIndex(7, iLon, iLat, iAlt)
-            l1 = InterpIndex(8, iLon, iLat, iAlt)
+            i1 = InterpIndex(5, iAlt, iLon, iLat)
+            j1 = InterpIndex(6, iAlt, iLon, iLat)
+            k1 = InterpIndex(7, iAlt, iLon, iLat)
+            l1 = InterpIndex(8, iAlt, iLon, iLat)
 
-            call interp_with_8points(InterpFactors(1, iLon, iLat, iAlt), &
-                                     InterpFactors(2, iLon, iLat, iAlt), InterpFactors(3, iLon, iLat, iAlt), &
-                                     InterpFactors(4, iLon, iLat, iAlt), InterpFactors(5, iLon, iLat, iAlt), &
-                                     InterpFactors(6, iLon, iLat, iAlt), InterpFactors(7, iLon, iLat, iAlt), &
+            call interp_with_8points(InterpFactors(1, iAlt, iLon, iLat), &
+                                     InterpFactors(2, iAlt, iLon, iLat), InterpFactors(3, iAlt, iLon, iLat), &
+                                     InterpFactors(4, iAlt, iLon, iLat), InterpFactors(5, iAlt, iLon, iLat), &
+                                     InterpFactors(6, iAlt, iLon, iLat), InterpFactors(7, iAlt, iLon, iLat), &
                                      gitm_mlon, gitm_mlat, alttmp, data_inp)
 
             do iIon = 1, 5
@@ -367,26 +376,26 @@ contains
 
               else
 
-                IDensityS(iLon, iLat, iAlt, locgitm(iIon), iBlock) = data_inp(3 + iIon)*1e6
+                IDensityS(iAlt, iLon, iLat, locgitm(iIon), iBlock) = data_inp(3 + iIon)*1e6
               endif
             enddo
 
-            IDensityS(iLon, iLat, iAlt, ie_, iBlock) = &
-              sum(IDensityS(iLon, iLat, iAlt, 1:nIons - 1, iBlock))
+            IDensityS(iAlt, iLon, iLat, ie_, iBlock) = &
+              sum(IDensityS(iAlt, iLon, iLat, 1:nIons - 1, iBlock))
 
             if (data_inp(9) <= 0) then
               print *, '===>>2 Magnetic Lon/Lat ', iproc, gitm_mlon, gitm_mlat, gitm_alt
               print *, '===>>2 The interpolated value', iproc, &
                 data_inp(1:2), data_inp(3) - re, data_inp(9), 9
             else
-              iTemperature(iLon, iLat, iAlt, iBlock) = data_inp(9)
+              iTemperature(iAlt, iLon, iLat, iBlock) = data_inp(9)
             endif
             if (data_inp(10) <= 0) then
               print *, '===>>4 Magnetic Lon/Lat ', iproc, gitm_mlon, gitm_mlat, gitm_alt
               print *, '===>>4 The interpolated value', iproc, &
                 data_inp(1:2), data_inp(3) - re, data_inp(10), 10
             else
-              eTemperature(iLon, iLat, iAlt, iBlock) = data_inp(10)
+              eTemperature(iAlt, iLon, iLat, iBlock) = data_inp(10)
             endif
           endif
         enddo
@@ -863,8 +872,8 @@ contains
       allocate(phi_InterpIndex(5, -1:nLons + 2, -1:nLats + 2))
       allocate(phi_InterpFactors(3, -1:nLons + 2, -1:nLats + 2))
 
-      do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+      do iLat = -1, nLats + 2
+        do iLon = -1, nLons + 2
 
           phi_gitm_mlat = lats(iLon, iLat)
 
@@ -918,8 +927,8 @@ contains
     if (iproc == 0) &
       print *, '-- GITM Couping Init Potential Done!!!', iproc
 
-    do iLon = -1, nLons + 2
-      do iLat = -1, nLats + 2
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
 
         phi_gitm_mlat = lats(iLon, iLat)
         if (phi_gitm_mlat < -90.0) phi_gitm_mlat = 180.0 + phi_gitm_mlat

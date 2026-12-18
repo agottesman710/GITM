@@ -10,6 +10,7 @@ subroutine init_iri
   use ModConstants
   use ModPlanet
   use ModTime
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -115,16 +116,17 @@ subroutine init_iri
   !  ursinm = 'ursi.cofcnts'
 
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
     iTemperature(:, :, :, iBlock) = 200.0
     eTemperature(:, :, :, iBlock) = 200.0
-    do iAlt = -1, nAlts + 2
+    do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
-        do iLat = -1, nLats + 2
+        do iAlt = -1, nAlts + 2
 
-          geo_lat = Latitude(iLat, iBlock)*180.0/pi
-          geo_lon = Longitude(iLon, iBlock)*180.0/pi
+          geo_lat = Latitude_GB(iLon, iLat, iBlock)*180.0/pi
+          geo_lon = Longitude_GB(iLon, iLat, iBlock)*180.0/pi
 
-          geo_alt(1) = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+          geo_alt(1) = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
           geo_lst = mod(utime/3600.0 + geo_lon/15.0, 24.0)
 
           if (geo_lat < -90.0) then
@@ -139,22 +141,22 @@ subroutine init_iri
           !             utime/3600.+25.,geo_alt,nzkm
 
           ! zero out densities that are not set below
-          IRIDensity(iLon, iLat, iAlt, :, iBlock) = minIonDensity
+          IRIDensity(iAlt, iLon, iLat, :, iBlock) = minIonDensity
 
           call iri90(jf, jmag, geo_lat, geo_lon, -f107, -iJulianDay, &
                      utime/3600.+25., geo_alt, nzkm, 'UA/DataIn/Earth/ccir.cofcnts', &
                      'UA/DataIn/Earth/ursi.cofcnts', outf, oarr, iProc)
 
-          IRIDensity(iLon, iLat, iAlt, ie_, iBlock) = abs(outf(1, 1))
-          IRIDensity(iLon, iLat, iAlt, iO_4SP_, iBlock) = &
+          IRIDensity(iAlt, iLon, iLat, ie_, iBlock) = abs(outf(1, 1))
+          IRIDensity(iAlt, iLon, iLat, iO_4SP_, iBlock) = &
             abs(outf(5, 1)*outf(1, 1))/100.0 + 1
-          IRIDensity(iLon, iLat, iAlt, iO2P_, iBlock) = &
+          IRIDensity(iAlt, iLon, iLat, iO2P_, iBlock) = &
             abs(outf(8, 1)*outf(1, 1))/100.0 + 1
-          IRIDensity(iLon, iLat, iAlt, iNOP_, iBlock) = &
+          IRIDensity(iAlt, iLon, iLat, iNOP_, iBlock) = &
             abs(outf(9, 1)*outf(1, 1))/100.0 + 1
-          IRIDensity(iLon, iLat, iAlt, iHP_, iBlock) = &
+          IRIDensity(iAlt, iLon, iLat, iHP_, iBlock) = &
             minIonDensity ! abs(outf(6,1)*outf(1,1))/100.0+1
-          IRIDensity(iLon, iLat, iAlt, iHeP_, iBlock) = &
+          IRIDensity(iAlt, iLon, iLat, iHeP_, iBlock) = &
             minIonDensity ! abs(outf(7,1)*outf(1,1))/100.0+1
 
           ! IRI Ne from 60(day)/80(night) - 1000 km (-1 missing),
@@ -162,23 +164,23 @@ subroutine init_iri
           ! IRI temperatures from 120-3000 km (-1 is missing)
 
           if (outf(4, 1) < 0.) then
-            eTemperature(iLon, iLat, iAlt, iBlock) = 200.0
-            ITemperature(iLon, iLat, iAlt, iBlock) = 200.0
+            eTemperature(iAlt, iLon, iLat, iBlock) = 200.0
+            ITemperature(iAlt, iLon, iLat, iBlock) = 200.0
           else
-            eTemperature(iLon, iLat, iAlt, iBlock) = outf(4, 1)
-            ITemperature(iLon, iLat, iAlt, iBlock) = outf(3, 1)
+            eTemperature(iAlt, iLon, iLat, iBlock) = outf(4, 1)
+            ITemperature(iAlt, iLon, iLat, iBlock) = outf(3, 1)
           endif
 
-          IDensityS(iLon, iLat, iAlt, :, iBlock) = &
-            IRIDensity(iLon, iLat, iAlt, :, iBlock)
+          IDensityS(iAlt, iLon, iLat, :, iBlock) = &
+            IRIDensity(iAlt, iLon, iLat, :, iBlock)
 
-          IDensityS(iLon, iLat, iAlt, nIons, iBlock) = 0.0
+          IDensityS(iAlt, iLon, iLat, nIons, iBlock) = 0.0
           do iIon = 1, nIons - 1
-            if (IDensityS(iLon, iLat, iAlt, iIon, iBlock) < minIonDensity) &
-              IDensityS(iLon, iLat, iAlt, iIon, iBlock) = minIonDensity
-            IDensityS(iLon, iLat, iAlt, nIons, iBlock) = &
-              IDensityS(iLon, iLat, iAlt, nIons, iBlock) + &
-              IDensityS(iLon, iLat, iAlt, iIon, iBlock)
+            if (IDensityS(iAlt, iLon, iLat, iIon, iBlock) < minIonDensity) &
+              IDensityS(iAlt, iLon, iLat, iIon, iBlock) = minIonDensity
+            IDensityS(iAlt, iLon, iLat, nIons, iBlock) = &
+              IDensityS(iAlt, iLon, iLat, nIons, iBlock) + &
+              IDensityS(iAlt, iLon, iLat, iIon, iBlock)
           enddo
 
         enddo

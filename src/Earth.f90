@@ -142,11 +142,11 @@ subroutine calc_planet_sources(iBlock)
 
   integer :: iAlt, iError, iDir, iLat, iLon
 
-  real :: tmp2(nLons, nLats, nAlts)
-  real :: tmp3(nLons, nLats, nAlts)
-  real :: Omega(nLons, nLats, nAlts)
+  real :: tmp2(nAlts, nLons, nLats)
+  real :: tmp3(nAlts, nLons, nLats)
+  real :: Omega(nAlts, nLons, nLats)
 
-  LowAtmosRadRate = 0.0
+  LowAtmosRadRate(:, :, :, iBlock) = 0.0
 
   !\
   ! Cooling ----------------------------------------------------------
@@ -157,31 +157,35 @@ subroutine calc_planet_sources(iBlock)
 
   !call calc_co2(iBlock)
 
-  RadiativeCooling2d = 0.0
+  RadiativeCooling2d(:, :, iBlock) = 0.0
 
   ! Fomichev is Earth's only CO2 cooling scheme (#CO2FOMICHEV, off by default)
   if (UseCO2FomichevCooling) then
 
-    CO2Cooling = 0.0
-    call calc_co2fomichev_cooling
+    CO2Cooling(:, :, :, iBlock) = 0.0
+    call calc_co2fomichev_cooling(iBlock)
 
-    CO2Cooling2d = 0.0
-    do iAlt = 1, nAlts
-      RadiativeCooling2d(1:nLons, 1:nLats) = &
-        RadiativeCooling2d(1:nLons, 1:nLats) + &
-        CO2Cooling(1:nLons, 1:nLats, iAlt)* &
-        dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
-      CO2Cooling2d = CO2Cooling2d + &
-                     CO2Cooling(1:nLons, 1:nLats, iAlt)* &
-                     dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+    CO2Cooling2d(:, :, iBlock) = 0.0
+    do iLat = 1, nLats
+      do iLon = 1, nLons
+        do iAlt = 1, nAlts
+          RadiativeCooling2d(iLon, iLat, iBlock) = &
+            RadiativeCooling2d(iLon, iLat, iBlock) + &
+            CO2Cooling(iAlt, iLon, iLat, iBlock)* &
+            dAlt_GB(iAlt, iLon, iLat, iBlock)
+          CO2Cooling2d(iLon, iLat, iBlock) = CO2Cooling2d(iLon, iLat, iBlock) + &
+                                             CO2Cooling(iAlt, iLon, iLat, iBlock)* &
+                                             dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
-    CO2Cooling = CO2Cooling/TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-                 (Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)*cp(:, :, 1:nAlts, iBlock))
+    CO2Cooling(:, :, :, iBlock) = CO2Cooling(:, :, :, iBlock)/TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+                 (Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)*cp(1:nAlts, :, :, iBlock))
 
   else
-    CO2Cooling = 0.0
-    CO2Cooling2d = 0.0
+    CO2Cooling(:, :, :, iBlock) = 0.0
+    CO2Cooling2d(:, :, iBlock) = 0.0
   endif
 
   if (UseNOCooling) then
@@ -189,37 +193,41 @@ subroutine calc_planet_sources(iBlock)
     !  [NO] cooling
     ! [Reference: Kockarts,G., G.R.L.,VOL.7, PP.137-140,Feberary 1980 ]
 
-    Omega = 3.6e-17*NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock)/ &
-            (3.6e-17*NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock) + 13.3)
+    Omega = 3.6e-17*NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock)/ &
+            (3.6e-17*NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock) + 13.3)
 
     ! We need to check this out. I don't like the first / sign....
 
-    NOCooling = Planck_Constant*Speed_Light/ &
+    NOCooling(:, :, :, iBlock) = Planck_Constant*Speed_Light/ &
                 5.3e-6* &
                 Omega*13.3* &
                 exp(-Planck_Constant*Speed_Light/ &
                     (5.3e-6*Boltzmanns_Constant* &
-                     Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                     TempUnit(1:nLons, 1:nLats, 1:nAlts)))* &
-                NDensityS(1:nLons, 1:nLats, 1:nAlts, iNO_, iBlock)
+                     Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                     TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))* &
+                NDensityS(1:nAlts, 1:nLons, 1:nLats, iNO_, iBlock)
 
-    NOCooling2d = 0.0
-    do iAlt = 1, nAlts
-      RadiativeCooling2d(1:nLons, 1:nLats) = &
-        RadiativeCooling2d(1:nLons, 1:nLats) + &
-        NOCooling(1:nLons, 1:nLats, iAlt)* &
-        dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
-      NOCooling2d = NOCooling2d + &
-                    NOCooling(1:nLons, 1:nLats, iAlt)* &
-                    dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+    NOCooling2d(:, :, iBlock) = 0.0
+    do iLat = 1, nLats
+      do iLon = 1, nLons
+        do iAlt = 1, nAlts
+          RadiativeCooling2d(iLon, iLat, iBlock) = &
+            RadiativeCooling2d(iLon, iLat, iBlock) + &
+            NOCooling(iAlt, iLon, iLat, iBlock)* &
+            dAlt_GB(iAlt, iLon, iLat, iBlock)
+          NOCooling2d(iLon, iLat, iBlock) = NOCooling2d(iLon, iLat, iBlock) + &
+                                            NOCooling(iAlt, iLon, iLat, iBlock)* &
+                                            dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
-    NOCooling = NOCooling/TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-                (Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)*cp(:, :, 1:nAlts, iBlock))
+    NOCooling(:, :, :, iBlock) = NOCooling(:, :, :, iBlock)/TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+                (Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)*cp(1:nAlts, :, :, iBlock))
 
   else
 
-    NOCooling = 0.0
+    NOCooling(:, :, :, iBlock) = 0.0
 
   endif
 
@@ -233,48 +241,52 @@ subroutine calc_planet_sources(iBlock)
     ! We reduce the LTE 63-um cooling rate by a factor of 2 for
     ! the non-LTE effects.[Roble,1987]
 
-    tmp2 = exp(-228./(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                      TempUnit(1:nLons, 1:nLats, 1:nAlts)))
-    tmp3 = exp(-326./(Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock)* &
-                      TempUnit(1:nLons, 1:nLats, 1:nAlts)))
+    tmp2 = exp(-228./(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                      TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
+    tmp3 = exp(-326./(Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)* &
+                      TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)))
 
     ! In erg/cm3/s
-    OCooling = (1.69e-18*tmp2 + 4.59e-20*tmp3)* &
-               (NDensityS(1:nLons, 1:nLats, 1:nAlts, iO_3P_, iBlock)/1.0e6)/ &
+    OCooling(:, :, :, iBlock) = (1.69e-18*tmp2 + 4.59e-20*tmp3)* &
+               (NDensityS(1:nAlts, 1:nLons, 1:nLats, iO_3P_, iBlock)/1.0e6)/ &
                (1.0 + 0.6*tmp2 + 0.2*tmp3)
     ! In w/m3/3
-    OCooling = OCooling/10.0
+    OCooling(:, :, :, iBlock) = OCooling(:, :, :, iBlock)/10.0
     ! The non-LTE factor the reference above calls for
-    OCooling = OCooling*0.5
+    OCooling(:, :, :, iBlock) = OCooling(:, :, :, iBlock)*0.5
 
-    OCooling2d = 0.0
-    do iAlt = 1, nAlts
-      RadiativeCooling2d(1:nLons, 1:nLats) = &
-        RadiativeCooling2d(1:nLons, 1:nLats) + &
-        OCooling(1:nLons, 1:nLats, iAlt)* &
-        dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
-      OCooling2d = OCooling2d + &
-                   OCooling(1:nLons, 1:nLats, iAlt)* &
-                   dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+    OCooling2d(:, :, iBlock) = 0.0
+    do iLat = 1, nLats
+      do iLon = 1, nLons
+        do iAlt = 1, nAlts
+          RadiativeCooling2d(iLon, iLat, iBlock) = &
+            RadiativeCooling2d(iLon, iLat, iBlock) + &
+            OCooling(iAlt, iLon, iLat, iBlock)* &
+            dAlt_GB(iAlt, iLon, iLat, iBlock)
+          OCooling2d(iLon, iLat, iBlock) = OCooling2d(iLon, iLat, iBlock) + &
+                                           OCooling(iAlt, iLon, iLat, iBlock)* &
+                                           dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+      enddo
     enddo
 
     ! In our special units:
-    OCooling = OCooling/TempUnit(1:nLons, 1:nLats, 1:nAlts)/ &
-               (Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)*cp(:, :, 1:nAlts, iBlock))
+    OCooling(:, :, :, iBlock) = OCooling(:, :, :, iBlock)/TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+               (Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)*cp(1:nAlts, :, :, iBlock))
 
   else
 
-    OCooling = 0.0
+    OCooling(:, :, :, iBlock) = 0.0
 
   endif
 
 !  do iAlt = 1,15
-!     write(*,*) 'no, co2 : ',iAlt, Altitude_GB(1,1,iAlt,iBlock)/1e3, &
-!          NOCooling(1,1,iAlt), CO2Cooling(1,1,iAlt)
+!     write(*,*) 'no, co2 : ',iAlt, Altitude_GB(iAlt,1,1,iBlock)/1e3, &
+!          NOCooling(iAlt,1,1,iBlock), CO2Cooling(iAlt,1,1,iBlock)
 !  enddo
 
-  RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-    OCooling + NOCooling + CO2Cooling
+  RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+    OCooling(:, :, :, iBlock) + NOCooling(:, :, :, iBlock) + CO2Cooling(:, :, :, iBlock)
 
   PhotoElectronHeating(:, :, :, iBlock) = 0.0
   PhotoElectronHeating(:, :, :, iBlock) = &
@@ -287,19 +299,23 @@ subroutine calc_planet_sources(iBlock)
     EuvIonRateS(:, :, :, iO_2DP_, iBlock) + &
     EuvIonRateS(:, :, :, iO_2PP_, iBlock))
 
-  PhotoElectronHeating2d = 0.0
-  do iAlt = 1, nAlts
-    PhotoElectronHeating2d(1:nLons, 1:nLats) = &
-      PhotoElectronHeating2d(1:nLons, 1:nLats) + &
-      PhotoElectronHeating(:, :, iAlt, iBlock)* &
-      dAlt_GB(1:nLons, 1:nLats, iAlt, iBlock)
+  PhotoElectronHeating2d(:, :, iBlock) = 0.0
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      do iAlt = 1, nAlts
+        PhotoElectronHeating2d(iLon, iLat, iBlock) = &
+          PhotoElectronHeating2d(iLon, iLat, iBlock) + &
+          PhotoElectronHeating(iAlt, iLon, iLat, iBlock)* &
+          dAlt_GB(iAlt, iLon, iLat, iBlock)
+      enddo
+    enddo
   enddo
 
   PhotoElectronHeating(:, :, :, iBlock) = &
     PhotoElectronHeating(:, :, :, iBlock)/ &
-    Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)
+    Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
 !--------------------------------------------------------------------
 ! GLOW
@@ -350,17 +366,17 @@ subroutine init_heating_efficiency
   HeatingEfficiency_CB(:, :, :, 1:nBlocks) = NeutralHeatingEfficiency
 !  max(0.1, &
 !       0.40 - &
-!       5.56e-5*(Altitude_GB(1:nLons,1:nLats,1:nAlts,1:nBlocks)/1000 - 165)**2)
+!       5.56e-5*(Altitude_GB(1:nAlts,1:nLons,1:nLats,1:nBlocks)/1000 - 165)**2)
 
-  where (Altitude_GB(1:nLons, 1:nLats, 1:nAlts, 1:nBlocks)/1000. > 150.)
+  where (Altitude_GB(1:nAlts, 1:nLons, 1:nLats, 1:nBlocks)/1000. > 150.)
     eHeatingEfficiency_CB(:, :, :, 1:nBlocks) = 0.04
 !!! min(0.4, &
 !!!     0.04 + &
-!!!     0.05*(Altitude_GB(1:nLons,1:nLats,1:nAlts,1:nBlocks)/1000 - 150)/100)
+!!!     0.05*(Altitude_GB(1:nAlts,1:nLons,1:nLats,1:nBlocks)/1000 - 150)/100)
   elsewhere
     eHeatingEfficiency_CB(:, :, :, 1:nBlocks) = &
       max(0.000001, 0.05 + &
-          0.07*(Altitude_GB(1:nLons, 1:nLats, 1:nAlts, 1:nBlocks)/1000 - 200)/100)
+          0.07*(Altitude_GB(1:nAlts, 1:nLons, 1:nLats, 1:nBlocks)/1000 - 200)/100)
   end where
 
 end subroutine init_heating_efficiency
@@ -382,20 +398,19 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
   integer, intent(in) :: iBlock
   integer :: iAlt, iLat, iLon
 
-  KappaEddyDiffusion = 0.
-  do iAlt = -1, nAlts + 2
+  KappaEddyDiffusion(:, :, :, iBlock) = 0.
+  do iLat = 1, nLats
+    do iLon = 1, nLons
+      do iAlt = -1, nAlts + 2
 
-    do iLat = 1, nLats
-      do iLon = 1, nLons
+        if (pressure(iAlt, iLon, iLat, iBlock) > EddyDiffusionPressure0) then
+          KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = EddyDiffusionCoef
 
-        if (pressure(iLon, iLat, iAlt, iBlock) > EddyDiffusionPressure0) then
-          KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = EddyDiffusionCoef
-
-        else if (pressure(iLon, iLat, iAlt, iBlock) > &
+        else if (pressure(iAlt, iLon, iLat, iBlock) > &
                  EddyDiffusionPressure1) then
 
-          KappaEddyDiffusion(iLon, iLat, iAlt, iBlock) = EddyDiffusionCoef* &
-                                                         (pressure(iLon, iLat, iAlt, iBlock) - &
+          KappaEddyDiffusion(iAlt, iLon, iLat, iBlock) = EddyDiffusionCoef* &
+                                                         (pressure(iAlt, iLon, iLat, iBlock) - &
                                                           EddyDiffusionPressure1)/ &
                                                          (EddyDiffusionPressure0 - EddyDiffusionPressure1)
 

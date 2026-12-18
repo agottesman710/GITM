@@ -1,12 +1,27 @@
 
 module ModSizeGitm
 
-  integer, parameter :: nLons = 9
-  integer, parameter :: nLats = 9
-  integer, parameter :: nAlts = 50
+  ! The cells per block are set in one place: BATL's block size
+  ! (srcUABATL/BATL_size.f90, written by Config.pl -g). GITM's (alt, lon, lat)
+  ! is BATL's (i, j, k).
+  use UABATL_size, only: nAlts => nI, nLons => nJ, nLats => nK
 
-  integer, parameter :: nBlocksMax = 4
+  implicit none
 
+  ! Maximum number of blocks per processor. Config.pl -g sets the default;
+  ! #GRIDBLOCK or #GRIDBLOCKALL in UAM.in sets it at run time (before the
+  ! grid and the block arrays are allocated).
+  integer :: nBlocksMax = 4
+
+  ! nBlocks is the highest used block index on this processor.
+  ! After AMR some blocks below it may be unused: loops over blocks
+  ! must skip them with "if (Unused_B(iBlock)) cycle".
+  ! Unused_B is copied from BATL by ModGitmBatl after every grid change.
   integer :: nBlocks
+  logical, allocatable :: Unused_B(:)  ! allocated by init_mod_gitm
+
+  ! Incremented every time AMR changes the grid; routines that cache
+  ! per-block results compare it with the value they saw last.
+  integer :: iNewGrid = 0
 
 end module ModSizeGitm

@@ -43,14 +43,14 @@ subroutine calc_chemistry(iBlock)
   if (iDebugLevel > 3) then
     do iIon = 1, nIons
       write(*, *) "====> start calc_chemistry: Max Ion Density: ", iIon, &
-        maxval(IDensityS(1:nLons, 1:nLats, (nAlts*4)/5, iIon, iBlock))
+        maxval(IDensityS((nAlts*4)/5, 1:nLons, 1:nLats, iIon, iBlock))
     enddo
   endif
 
-  ChemicalHeatingRate = 0.0
-  ChemicalHeatingRateIon = 0.0
-  ChemicalHeatingRateEle = 0.0
-  ChemicalHeatingSpecies = 0.0
+  ChemicalHeatingRate(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateIon(:, :, :, iBlock) = 0.0
+  ChemicalHeatingRateEle(:, :, :, iBlock) = 0.0
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = 0.0
 
   !   if (istep .lt. 10000) then
   !      useimplicitchemistry = .false.
@@ -60,6 +60,8 @@ subroutine calc_chemistry(iBlock)
 !  neutralsourcestotal = 0.0
 !  neutrallossestotal = 0.0
 
+  ! Loop order kept lon-outer/lat-inner (Stage A): EmissionTotals is not reset
+  ! in the explicit branch, so it carries across points (order-dependent).
   do iLon = 1, nLons
     do iLat = 1, nLats
 
@@ -71,8 +73,8 @@ subroutine calc_chemistry(iBlock)
         DtMin = Dt
         DtSub = Dt - DtTotal
 
-        Ions = IDensityS(iLon, iLat, iAlt, 1:nIons, iBlock)
-        Neutrals = NDensityS(iLon, iLat, iAlt, :, iBlock)
+        Ions = IDensityS(iAlt, iLon, iLat, 1:nIons, iBlock)
+        Neutrals = NDensityS(iAlt, iLon, iLat, :, iBlock)
 
         call calc_reaction_rates(iLon, iLat, iAlt, iBlock)
         call calc_chemical_sources(iLon, iLat, iAlt, iBlock, IonSources, IonLosses, NeutralSources, &
@@ -108,13 +110,13 @@ subroutine calc_chemistry(iBlock)
             if (.not. UseIonConstituent(ivar)) iSources(ivar) = 0
           enddo
 
-          NDensityS(iLon, iLat, iAlt, :, iBlock) = NDensityS(iLon, iLat, iAlt, :, iBlock) + nSources
-          IDensityS(iLon, iLat, iAlt, :, iBlock) = IDensityS(iLon, iLat, iAlt, :, iBlock) + iSources
+          NDensityS(iAlt, iLon, iLat, :, iBlock) = NDensityS(iAlt, iLon, iLat, :, iBlock) + nSources
+          IDensityS(iAlt, iLon, iLat, :, iBlock) = IDensityS(iAlt, iLon, iLat, :, iBlock) + iSources
 
-          IDensityS(iLon, iLat, iAlt, nIons, iBlock) = 0.0
+          IDensityS(iAlt, iLon, iLat, nIons, iBlock) = 0.0
           do iIon = 1, nIons - 1
-            IDensityS(iLon, iLat, iAlt, nIons, iBlock) = IDensityS(iLon, iLat, iAlt, nIons, iBlock) + &
-                                                         IDensityS(iLon, iLat, iAlt, iIon, iBlock)
+            IDensityS(iAlt, iLon, iLat, nIons, iBlock) = IDensityS(iAlt, iLon, iLat, nIons, iBlock) + &
+                                                         IDensityS(iAlt, iLon, iLat, iIon, iBlock)
           enddo
 
           ! end if implicit --------------------------
@@ -147,20 +149,20 @@ subroutine calc_chemistry(iBlock)
             endif
           enddo
 
-          userdata1d(1, 1, ialt, 25) = 0
-          userdata1d(1, 1, ialt, 25) = (NeutralSources(1) - NeutralLosses(1))*DtSub
+          userdata1d(ialt, 1, 1, 25) = 0
+          userdata1d(ialt, 1, 1, 25) = (NeutralSources(1) - NeutralLosses(1))*DtSub
           do iNeutral = 1, nSpeciesTotal
             Neutrals(iNeutral) = &
               Neutrals(iNeutral) + &
               (NeutralSources(iNeutral) - NeutralLosses(iNeutral))* &
               DtSub
 
-!                 NeutralSourcesTotal(iLon,iLat,iAlt,iNeutral,iBlock) = &
-!                      NeutralSourcesTotal(iLon,iLat,iAlt,iNeutral,iBlock) + &
+!                 NeutralSourcesTotal(iAlt,iLon,iLat,iNeutral,iBlock) = &
+!                      NeutralSourcesTotal(iAlt,iLon,iLat,iNeutral,iBlock) + &
 !                      NeutralSources(iNeutral) * DtSub
 !
-!                 NeutralLossesTotal(iLon,iLat,iAlt,iNeutral,iBlock) = &
-!                      NeutralLossesTotal(iLon,iLat,iAlt,iNeutral,iBlock) + &
+!                 NeutralLossesTotal(iAlt,iLon,iLat,iNeutral,iBlock) = &
+!                      NeutralLossesTotal(iAlt,iLon,iLat,iNeutral,iBlock) + &
 !                      NeutralLosses(iNeutral) * DtSub
 
             if (Neutrals(iNeutral) < 0.0) then
@@ -171,12 +173,12 @@ subroutine calc_chemistry(iBlock)
             endif
           enddo
 
-          ChemicalHeatingRate(iLon, iLat, iAlt) = &
-            ChemicalHeatingRate(iLon, iLat, iAlt) + &
+          ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) = &
+            ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) + &
             ChemicalHeatingSub*DtSub
 
-          ChemicalHeatingSpecies(iLon, iLat, iAlt, :) = &
-            ChemicalHeatingSpecies(iLon, iLat, iAlt, :) + &
+          ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) = &
+            ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) + &
             ChemicalHeatingS*DtSub
 
           EmissionTotals = EmissionTotals + Emission*DtSub
@@ -256,12 +258,12 @@ subroutine calc_chemistry(iBlock)
                 (NeutralSources(iNeutral) - NeutralLosses(iNeutral))* &
                 DtSub
 
-!                    NeutralSourcesTotal(iLon,iLat,iAlt,iNeutral,iBlock) = &
-!                         NeutralSourcesTotal(iLon,iLat,iAlt,iNeutral,iBlock) + &
+!                    NeutralSourcesTotal(iAlt,iLon,iLat,iNeutral,iBlock) = &
+!                         NeutralSourcesTotal(iAlt,iLon,iLat,iNeutral,iBlock) + &
 !                         NeutralSources(iNeutral) * DtSub
 
-!                    NeutralLossesTotal(iLon,iLat,iAlt,iNeutral,iBlock) = &
-!                         NeutralLossesTotal(iLon,iLat,iAlt,iNeutral,iBlock) + &
+!                    NeutralLossesTotal(iAlt,iLon,iLat,iNeutral,iBlock) = &
+!                         NeutralLossesTotal(iAlt,iLon,iLat,iNeutral,iBlock) + &
 !                         NeutralLosses(iNeutral) * DtSub
 
               if (Neutrals(iNeutral) < 0.0) then
@@ -272,12 +274,12 @@ subroutine calc_chemistry(iBlock)
               endif
             enddo
 
-            ChemicalHeatingRate(iLon, iLat, iAlt) = &
-              ChemicalHeatingRate(iLon, iLat, iAlt) + &
+            ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) = &
+              ChemicalHeatingRate(iAlt, iLon, iLat, iBlock) + &
               ChemicalHeatingSub*DtSub
 
-            ChemicalHeatingSpecies(iLon, iLat, iAlt, :) = &
-              ChemicalHeatingSpecies(iLon, iLat, iAlt, :) + &
+            ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) = &
+              ChemicalHeatingSpecies(iAlt, iLon, iLat, :, iBlock) + &
               ChemicalHeatingS*DtSub
 
             EmissionTotals = EmissionTotals + Emission*DtSub
@@ -313,22 +315,22 @@ subroutine calc_chemistry(iBlock)
           !                  write(*,*) "expl:"
           !                  do ineutral = 1, nspeciestotal
           !                     write(*,*) ialt,"end chem: ",iNeutral,neutrals(ineutral),&
-! NDensityS(1,1,ialt,ineutral,1),&
-          !                          Neutrals(ineutral)-NDensityS(1,1,ialt,ineutral,1)
+! NDensityS(ialt,1,1,ineutral,1),&
+          !                          Neutrals(ineutral)-NDensityS(ialt,1,1,ineutral,1)
           !                  enddo
           !                  do iion = 1, nions - 1
-          !                     write(*,*) ialt,"end chem: ",iIon,Ions(iion),IDensityS(1,1,ialt,iion,1),&
-          !                          ions(iion)-IDensityS(1,1,ialt,iion,1)
+          !                     write(*,*) ialt,"end chem: ",iIon,Ions(iion),IDensityS(ialt,1,1,iion,1),&
+          !                          ions(iion)-IDensityS(ialt,1,1,iion,1)
           !
           !                  enddo
           !                  stop
           !               endif
 
-          IDensityS(iLon, iLat, iAlt, 1:nIons, iBlock) = Ions
-          NDensityS(iLon, iLat, iAlt, :, iBlock) = Neutrals
+          IDensityS(iAlt, iLon, iLat, 1:nIons, iBlock) = Ions
+          NDensityS(iAlt, iLon, iLat, :, iBlock) = Neutrals
 
-          Emissions(iLon, iLat, iAlt, :, iBlock) = &
-            Emissions(iLon, iLat, iAlt, :, iBlock) + EmissionTotals
+          Emissions(iAlt, iLon, iLat, :, iBlock) = &
+            Emissions(iAlt, iLon, iLat, :, iBlock) + EmissionTotals
 
         endif
       enddo
@@ -339,20 +341,21 @@ subroutine calc_chemistry(iBlock)
     write(*, *) "===> calc_chemistry: Average Dt for this timestep : ", &
     (Dt*nLats*nLons*nAlts)/nIters
 
-  ChemicalHeatingRate(:, :, :) = &
-    ChemicalHeatingRate(:, :, :)*Element_Charge/ &
-    TempUnit(1:nLons, 1:nLats, 1:nAlts)/cp(1:nLons, 1:nLats, 1:nAlts, iBlock)/ &
-    rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+  ChemicalHeatingRate(:, :, :, iBlock) = &
+    ChemicalHeatingRate(:, :, :, iBlock)*Element_Charge/ &
+    TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock)/cp(1:nAlts, 1:nLons, 1:nLats, iBlock)/ &
+    rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
-  ChemicalHeatingRateIon(:, :, :) = &
-    ChemicalHeatingRateIon(:, :, :)*Element_Charge
+  ChemicalHeatingRateIon(:, :, :, iBlock) = &
+    ChemicalHeatingRateIon(:, :, :, iBlock)*Element_Charge
 
-  ChemicalHeatingSpecies = ChemicalHeatingSpecies*Element_Charge
+  ChemicalHeatingSpecies(:, :, :, :, iBlock) = &
+    ChemicalHeatingSpecies(:, :, :, :, iBlock)*Element_Charge
 
   if (iDebugLevel > 3) then
     do iIon = 1, nIons
       write(*, *) "====> calc_chemistry: Max Ion Density: ", iIon, &
-        maxval(IDensityS(1:nLons, 1:nLats, (nAlts*4)/5, iIon, iBlock))
+        maxval(IDensityS((nAlts*4)/5, 1:nLons, 1:nLats, iIon, iBlock))
     enddo
   endif
   call end_timing("calc_chemistry")

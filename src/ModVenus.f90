@@ -29,6 +29,11 @@ module ModPlanet
   integer, parameter :: iNO_ = 11
   integer, parameter :: nSpeciesTotal = iNO_
 
+  ! Shared code (output_3dthm, ModCO2Fomichev) needs these Earth names. Venus O is
+  ! ground-state O(3P); O(1D) is not a Venus species (only used by Earth-only Fomichev).
+  integer, parameter :: iO_3P_ = iO_
+  integer, parameter :: iO_1D_ = -1
+
 ! Major Ions (5):  Most Important to MWACM code
 ! Modified (05/21/08) : SWB :   Add N2+ to major ions list
   integer, parameter  :: iOP_ = 1
@@ -64,6 +69,8 @@ module ModPlanet
 ! integer, parameter :: iE6364_ = 7
 
   integer, parameter :: nEmissions = 10
+  ! Emission names, needed by output_common (EMI output); none defined for Venus yet
+  character(len=20) :: cEmissions(nEmissions) = ""
 
   real, parameter :: GC_Venus = 8.85                    ! m/s^2
   real, parameter :: RP_Venus = 10087200                ! seconds
@@ -282,8 +289,9 @@ module ModPlanet
   integer, parameter:: nDustLinesMax = 400, nDustPointsMax = 200, nDustLatsMax = 50, nDustTimesMax = 20
   integer :: nDustTimes, nConrathTimes, nDustLats, nDustLons, nDustAlts = 1
   real, dimension(nDustLinesMax) :: TimeDust, TimeConrath
-  real, dimension(nDustLinesMax, nLats, nLons, nBlocksMax) :: HorizontalDustProfile
-  real, dimension(nDustLinesMax, nLats, nLons, nBlocksMax) :: HorizontalConrathProfile
+  ! Stage A: normalized to (nDust, lon, lat, block) (was (nDust, lat, lon, block))
+  real, dimension(nDustLinesMax, nLons, nLats, nBlocksMax) :: HorizontalDustProfile
+  real, dimension(nDustLinesMax, nLons, nLats, nBlocksMax) :: HorizontalConrathProfile
 
   real :: DustPressureLevel(nDustPointsMax)
   real, dimension(nDustLinesMax, nLats, nDustPointsMax, nBlocksMax) :: &
@@ -292,7 +300,7 @@ module ModPlanet
   real, dimension(nLons, nLats, nBlocksMax) :: &
     fir, fvis, Tbot, TopL, Psurf, P125, iAltMinIono, DustDistribution, ConrathDistribution
 
-  real, dimension(1:nLons, 1:nLats, 1:nAlts) :: MarsOrbitalDistance
+  real, dimension(1:nAlts, 1:nLons, 1:nLats, nBlocksMax) :: MarsOrbitalDistance
 
 !################ Nelli, April 07 ##########################
 !Setting up parameters needed by the correlated k lower

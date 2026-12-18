@@ -16,14 +16,14 @@ subroutine calc_rates(iBlock)
 
   integer :: iAlt, iIon, iSpecies, iError, iiAlt, iLat, iLon
 
-  real, dimension(nLons, nLats, nAlts) :: &
+  real, dimension(nAlts, nLons, nLats) :: &
     Tn, Ti, TWork1, TWork2, TWork3, NO2
 
   real :: ScaleHeight(nLons, nLats)
 
   !! Titan-specific variables used to calculate
   !! ViscCoef and KappaTemp
-  real, dimension(nLons, nLats, 0:nAlts + 1) :: &
+  real, dimension(0:nAlts + 1, nLons, nLats) :: &
     KappaN2, &
     KappaCH4, &
     KappaH2, &
@@ -52,29 +52,29 @@ subroutine calc_rates(iBlock)
   ! We add 1 because this is in the denominator a lot, and the corners
   ! don't have anything.
 
-  MeanIonMass = 0.0
-  MeanMajorMass = 0.0
+  MeanIonMass(:, :, :, iBlock) = 0.0
+  MeanMajorMass(:, :, :, iBlock) = 0.0
   do iSpecies = 1, nSpecies
-    MeanMajorMass = MeanMajorMass + &
+    MeanMajorMass(:, :, :, iBlock) = MeanMajorMass(:, :, :, iBlock) + &
                     Mass(iSpecies)* &
                     NDensityS(:, :, :, iSpecies, iBlock)/(NDensity(:, :, :, iBlock) + 1.0)
   enddo
 
   ! Once again, in the corners, the meanmajormass is 0.
-  where (MeanMajorMass == 0) MeanMajorMass = Mass(1)
+  where (MeanMajorMass(:, :, :, iBlock) == 0) MeanMajorMass(:, :, :, iBlock) = Mass(1)
 
   do iIon = 1, nIons - 1
-    MeanIonMass = MeanIonMass + &
+    MeanIonMass(:, :, :, iBlock) = MeanIonMass(:, :, :, iBlock) + &
                   MassI(iIon)*IDensityS(:, :, :, iIon, iBlock)/ &
                   IDensityS(:, :, :, ie_, iBlock)
   enddo
 
   !TempUnit = MeanMajorMass / Boltzmanns_Constant
-  TempUnit = Mass(iN2_)/Boltzmanns_Constant
+  TempUnit(:, :, :, iBlock) = Mass(iN2_)/Boltzmanns_Constant
 
-  TL(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)* &
-    TempUnit(1:nLons, 1:nLats, 0:nAlts + 1)
+  TL(0:nAlts + 1, 1:nLons, 1:nLats) = &
+    Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)* &
+    TempUnit(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ones = 1.0
 
@@ -82,11 +82,11 @@ subroutine calc_rates(iBlock)
   mnc = Mass(iN2_)/Mass(iCH4_)
   mcn = 1/mnc
 
-  xnc = NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_, iBlock)/ &
-        NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_, iBlock)
+  xnc = NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock)/ &
+        NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock)
 
-  xcn = NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_, iBlock)/ &
-        NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_, iBlock)
+  xcn = NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock)/ &
+        NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock)
 
 !\
 ! ViscN2, ViscCH4 are in units of kg/m/s
@@ -107,11 +107,11 @@ subroutine calc_rates(iBlock)
   ViscH2(:, :, :) = (1.4648e-07)*(TL**0.716)
 
   TimeFactor = 0.0
-  ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    (1.0 + TimeFactor)*(Mass(iN2_)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_, iBlock)*ViscN2 + &
-                        Mass(iCH4_)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_, iBlock)*ViscCH4 + &
-                        Mass(iH2_)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iH2_, iBlock)*ViscH2)/ &
-    Rho(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) = &
+    (1.0 + TimeFactor)*(Mass(iN2_)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock)*ViscN2 + &
+                        Mass(iCH4_)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock)*ViscCH4 + &
+                        Mass(iH2_)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iH2_, iBlock)*ViscH2)/ &
+    Rho(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 !\
 ! KappaN2, CH4 are in units of J/m/s/K (Yaws 1997)
 !/
@@ -148,11 +148,11 @@ subroutine calc_rates(iBlock)
 !          KappaCH4/(ones + Gcn*xnc)  )
 
 ! Use approximate form here
-  KappaTemp(:, :, 0:nAlts + 1, iBlock) = &
-    (KappaN2(:, :, 0:nAlts + 1)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_, iBlock) + &
-     KappaCH4(:, :, 0:nAlts + 1)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_, iBlock) + &
-     KappaH2(:, :, 0:nAlts + 1)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iH2_, iBlock))/ &
-    NDensity(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  KappaTemp(0:nAlts + 1, :, :, iBlock) = &
+    (KappaN2(0:nAlts + 1, :, :)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock) + &
+     KappaCH4(0:nAlts + 1, :, :)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock) + &
+     KappaH2(0:nAlts + 1, :, :)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iH2_, iBlock))/ &
+    NDensity(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   ThermalDiffCoefS(1:nSpecies) = 0.0
   ThermalDiffCoefS(iH_) = -0.38
@@ -177,7 +177,7 @@ subroutine calc_collisions(iBlock)
 
   integer :: iError, iSpecies
 
-  real, dimension(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2) :: &
+  real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2) :: &
     Ne, mnd, Te, tmp, Tn, Ti, Tr, TrAltered
 
   call start_timing("calc_rates")
@@ -187,7 +187,7 @@ subroutine calc_collisions(iBlock)
   !/
 
   Tn = Temperature(:, :, :, iBlock)* &
-       TempUnit(:, :, :)
+       TempUnit(:, :, :, iBlock)
   Ti = ITemperature(:, :, :, iBlock)
 
   Tr = (Tn + Ti)/2
@@ -201,7 +201,7 @@ subroutine calc_collisions(iBlock)
   ! -----------------------------------------------------------
   !/
 
-  e_gyro = &
+  e_gyro(:, :, :, iBlock) = &
     Element_Charge*B0(:, :, :, iMag_, iBlock)/Mass_Electron
 
 !
@@ -211,7 +211,7 @@ subroutine calc_collisions(iBlock)
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
   if (iDebugLevel > 4) write(*, *) "=====> vin", iblock
 
-  Collisions(:, :, :, iVIN_) = 2.6e-15*(mnd + Ne)/sqrt(MeanMajorMass/AMU)
+  Collisions(:, :, :, iVIN_, iBlock) = 2.6e-15*(mnd + Ne)/sqrt(MeanMajorMass(:, :, :, iBlock)/AMU)
 
 !
 ! From Schunk and Nagy table 4.4 & 4.5
@@ -246,7 +246,7 @@ subroutine calc_collisions(iBlock)
 
   Te = eTemperature(:, :, :, iBlock)
   where (te == 0.0) te = 1000.0
-  Collisions(:, :, :, iVEN_) = 5.4e-16*(mnd)*sqrt(Te)
+  Collisions(:, :, :, iVEN_, iBlock) = 5.4e-16*(mnd)*sqrt(Te)
 
 !
 ! Electron Ion Collision Frequency
@@ -256,9 +256,9 @@ subroutine calc_collisions(iBlock)
   if (iDebugLevel > 4) write(*, *) "=====> vei", iblock
 
   tmp = (34.0 + 4.18*log((TE**3.0)/(Ne*1.0e-6)))
-  Collisions(:, :, :, iVEI_) = tmp*Ne*TE**(-3.0/2.0)*1.0e-6
+  Collisions(:, :, :, iVEI_, iBlock) = tmp*Ne*TE**(-3.0/2.0)*1.0e-6
 
-  i_gyro = Element_Charge*B0(:, :, :, iMag_, iBlock)/MeanIonMass
+  i_gyro(:, :, :, iBlock) = Element_Charge*B0(:, :, :, iMag_, iBlock)/MeanIonMass(:, :, :, iBlock)
 
   call end_timing("calc_rates")
 
@@ -274,7 +274,7 @@ subroutine calc_viscosity_coef(iBlock)
 
   integer :: iSpecies
   real :: TimeFactor
-  real, dimension(nLons, nLats, -1:nAlts + 2) :: &
+  real, dimension(-1:nAlts + 2, nLons, nLats) :: &
     ViscN2, ViscCH4, ViscH2, &
     TL, eta0, temp0, &
     cn2, &
@@ -288,9 +288,9 @@ subroutine calc_viscosity_coef(iBlock)
   real :: mnc, mcn
   real :: fnc
 
-  TL(1:nLons, 1:nLats, -1:nAlts + 2) = &
-    Temperature(1:nLons, 1:nLats, -1:nAlts + 2, iBlock)* &
-    TempUnit(1:nLons, 1:nLats, -1:nAlts + 2)
+  TL(-1:nAlts + 2, 1:nLons, 1:nLats) = &
+    Temperature(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)* &
+    TempUnit(-1:nAlts + 2, 1:nLons, 1:nLats, iBlock)
 
   ones = 1.0
 
@@ -298,11 +298,11 @@ subroutine calc_viscosity_coef(iBlock)
   mnc = Mass(iN2_)/Mass(iCH4_)
   mcn = 1/mnc
 
-  xnc = NDensityS(1:nLons, 1:nLats, -1:nAlts + 2, iN2_, iBlock)/ &
-        NDensityS(1:nLons, 1:nLats, -1:nAlts + 2, iCH4_, iBlock)
+  xnc = NDensityS(-1:nAlts + 2, 1:nLons, 1:nLats, iN2_, iBlock)/ &
+        NDensityS(-1:nAlts + 2, 1:nLons, 1:nLats, iCH4_, iBlock)
 
-  xcn = NDensityS(1:nLons, 1:nLats, -1:nAlts + 2, iCH4_, iBlock)/ &
-        NDensityS(1:nLons, 1:nLats, -1:nAlts + 2, iN2_, iBlock)
+  xcn = NDensityS(-1:nAlts + 2, 1:nLons, 1:nLats, iCH4_, iBlock)/ &
+        NDensityS(-1:nAlts + 2, 1:nLons, 1:nLats, iN2_, iBlock)
 
   !\
   ! ViscN2, ViscCH4 are in units of kg/m/s
@@ -323,27 +323,27 @@ subroutine calc_viscosity_coef(iBlock)
 
 !!! Shuts down the enhanced viscosity
 
-  ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1) = &
-    (Mass(iN2_)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_, iBlock)*ViscN2(:, :, 0:nAlts + 1) + &
-     Mass(iCH4_)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_, iBlock)*ViscCH4(:, :, 0:nAlts + 1))/ &
-    Rho(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) = &
+    (Mass(iN2_)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock)*ViscN2(0:nAlts + 1, :, :) + &
+     Mass(iCH4_)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock)*ViscCH4(0:nAlts + 1, :, :))/ &
+    Rho(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   do iSpecies = 1, nSpecies
-    ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) = &
-      ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1)
+    ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+      ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
   enddo
 
-  ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iN2_) = &
-    ViscN2(1:nLons, 1:nLats, 0:nAlts + 1)
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iN2_, iBlock) = &
+    ViscN2(0:nAlts + 1, 1:nLons, 1:nLats)
 
-  ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iCH4_) = &
-    ViscCH4(1:nLons, 1:nLats, 0:nAlts + 1)
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iCH4_, iBlock) = &
+    ViscCH4(0:nAlts + 1, 1:nLons, 1:nLats)
 
-  ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, i15N2_) = &
-    ViscN2(1:nLons, 1:nLats, 0:nAlts + 1)
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, i15N2_, iBlock) = &
+    ViscN2(0:nAlts + 1, 1:nLons, 1:nLats)
 
-  ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, i13CH4_) = &
-    ViscCH4(1:nLons, 1:nLats, 0:nAlts + 1)
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, i13CH4_, iBlock) = &
+    ViscCH4(0:nAlts + 1, 1:nLons, 1:nLats)
 
 !!!! Cui et al. [2008] suggested 5.5 x 10^-6 kg/m/s
   !     ViscCoefS(1:nLons,1:nLats, 0:nAlts+1,iH2_) = &
@@ -351,15 +351,23 @@ subroutine calc_viscosity_coef(iBlock)
 
   ! Reduce Viscosity consistent with Boqueho and Blelly for minor species
   !     ViscCoefS(1:nLons,1:nLats, 0:nAlts+1,iH_)  = (1.0000e-07)
-  ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iH2_) = &
-    (1.4648e-07)*(TL(1:nLons, 1:nLats, 0:nAlts + 1)**0.716)
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iH2_, iBlock) = &
+    (1.4648e-07)*(TL(0:nAlts + 1, 1:nLons, 1:nLats)**0.716)
 
   ! Remove the atomic viscosities
 
   !     ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)  = 0.0
   !     ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iN4S_)  = 0.0
 
-  ViscCoefS(1:nLons, 1:nLats, -1:nAlts + 2, iH_) = 1.0e-06
+  ! Stage A: the old statement wrote ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)
+  ! although ViscCoefS has only the altitudes 0:nAlts+1 (pre-existing
+  ! out-of-bounds write).  In the old (lon,lat,alt,species) layout the two
+  ! out-of-range altitude planes aliased altitude nAlts+1 of species iH_-1
+  ! and altitude 0 of species iH_+1.  Write the in-bounds part and reproduce
+  ! those two side effects explicitly so the behaviour is unchanged.
+  ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iH_, iBlock) = 1.0e-06
+  ViscCoefS(nAlts + 1, 1:nLons, 1:nLats, iH_ - 1, iBlock) = 1.0e-06
+  ViscCoefS(0, 1:nLons, 1:nLats, iH_ + 1, iBlock) = 1.0e-06
 
   !     ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)  = &
   !           (2.0715e-07)*(TL**0.716)

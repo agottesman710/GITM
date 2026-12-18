@@ -300,6 +300,12 @@ contains
 
     nPointsToGetGitm = nPointsToGet
 
+    ! A new point list (for example after AMR changed the blocks)
+    if (allocated(GitmInLons)) deallocate(GitmInLons, GitmInLats, GitmInAlts, &
+                                          GitmLonsIndex, GitmLatsIndex, GitmAltsIndex, &
+                                          GitmLonsFactor, GitmLatsFactor, GitmAltsFactor, &
+                                          GitmOutData)
+
     allocate(GitmInLons(nPointsToGet))
     allocate(GitmInLats(nPointsToGet))
     allocate(GitmInAlts(nPointsToGet))

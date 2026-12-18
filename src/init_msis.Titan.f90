@@ -178,31 +178,31 @@ subroutine init_msis
     do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
         do iAlt = -1, nAlts + 2
-          Temperature(iLon, iLat, iAlt, iBlock) = &
+          Temperature(iAlt, iLon, iLat, iBlock) = &
             TempBase - 0.5*(TempBase - TempThermo)* &
-            (1.0 + TANH((Altitude_GB(iLon, iLat, iAlt, iBlock) - AltMidPoint)/Width))
-          InTemp(iAlt) = Temperature(iLon, iLat, iAlt, iBlock)
+            (1.0 + TANH((Altitude_GB(iAlt, iLon, iLat, iBlock) - AltMidPoint)/Width))
+          InTemp(iAlt) = Temperature(iAlt, iLon, iLat, iBlock)
           !write(*,*) 'iAlt, Alt, RadDist, Temperature = ',&
-          !            iAlt, Altitude_GB(iLon,iLat,iAlt,iBlock), &
-          !            RadialDistance_GB(iLon,iLat,iAlt,iBlock), &
-          !                  Temperature(iLon,iLat,iAlt,iBlock)
+          !            iAlt, Altitude_GB(iAlt,iLon,iLat,iBlock), &
+          !            RadialDistance_GB(iAlt,iLon,iLat,iBlock), &
+          !                  Temperature(iAlt,iLon,iLat,iBlock)
         enddo
 
         ! do iAlt = -1, nAlts + 2
-        !   write(*,*) 'iAlt, Gravity = ',iAlt, Gravity_GB(iLon,iLat,iAlt,iBlock)
+        !   write(*,*) 'iAlt, Gravity = ',iAlt, Gravity_GB(iAlt,iLon,iLat,iBlock)
         ! enddo
 
-        Temperature(iLon, iLat, 0, iBlock) = Temperature(iLon, iLat, 1, iBlock)
-        Temperature(iLon, iLat, -1, iBlock) = Temperature(iLon, iLat, 1, iBlock)
+        Temperature(0, iLon, iLat, iBlock) = Temperature(1, iLon, iLat, iBlock)
+        Temperature(-1, iLon, iLat, iBlock) = Temperature(1, iLon, iLat, iBlock)
 
-        eTemperature(iLon, iLat, -1:nAlts + 2, iBlock) = &
-          Temperature(iLon, iLat, -1:nAlts + 2, iBlock)
+        eTemperature(-1:nAlts + 2, iLon, iLat, iBlock) = &
+          Temperature(-1:nAlts + 2, iLon, iLat, iBlock)
 
-!           eTemperature(iLon,iLat,-1:nAlts+2,iBlock) =  &
+!           eTemperature(-1:nAlts+2,iLon,iLat,iBlock) =  &
 !                IneTemp(-1:nAlts+2)
 
-        ITemperature(iLon, iLat, -1:nAlts + 2, iBlock) = &
-          Temperature(iLon, iLat, -1:nAlts + 2, iBlock)
+        ITemperature(-1:nAlts + 2, iLon, iLat, iBlock) = &
+          Temperature(-1:nAlts + 2, iLon, iLat, iBlock)
 
       enddo !iLon = -1, nLons + 2
     enddo !iLat = -1, nLats + 2
@@ -216,20 +216,20 @@ subroutine init_msis
        !!!!! Separately Calculate the -1 Cell Values
         iAlt = -1
 
-        MeanMajorMass(iLon, iLat, iAlt) = 0.0
+        MeanMajorMass(iAlt, iLon, iLat, iBlock) = 0.0
         do iSpecies = 1, nSpecies
-          MeanMajorMass(iLon, iLat, iAlt) = &
-            MeanMajorMass(iLon, iLat, iAlt) + &
+          MeanMajorMass(iAlt, iLon, iLat, iBlock) = &
+            MeanMajorMass(iAlt, iLon, iLat, iBlock) + &
             Mass(iSpecies)*MinorMixing(iSpecies)
         enddo
-        !write(*,*) 'iAlt, MeanMass = ', MeanMajorMass(iLat,iLon,iAlt)/AMU
+        !write(*,*) 'iAlt, MeanMass = ', MeanMajorMass(iAlt,iLon,iLat,iBlock)/AMU
 
-        NDensity(iLon, iLat, iAlt, iBlock) = DensityScaleFactor(iLon, iLat)*CIRSDensityValue
-        NDensityS(iLon, iLat, iAlt, 1:nSpeciesTotal, iBlock) = &
+        NDensity(iAlt, iLon, iLat, iBlock) = DensityScaleFactor(iLon, iLat)*CIRSDensityValue
+        NDensityS(iAlt, iLon, iLat, 1:nSpeciesTotal, iBlock) = &
           DensityScaleFactor(iLon, iLat)*CIRSDensityValue*MinorMixing(1:nSpeciesTotal)
 
         MeanKE = EddyDiffusionCoef* &
-                 (NDensity(iLon, iLat, -1, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))**0.50
+                 (NDensity(-1, iLon, iLat, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))**0.50
 
       !!!! Next Calculate the Molecular Diffusion Coefficient
         do iSpecies = 1, nSpecies
@@ -238,12 +238,12 @@ subroutine init_msis
             if (iSpecies .eq. jSpecies) cycle
             TempDij = (1.0e+02)* &
                       (Diff0(iSpecies, jSpecies)* &
-                       (Temperature(iLon, iLat, iAlt, iBlock)**DiffExp(iSpecies, jSpecies)))/ &
-                      NDensity(iLon, iLat, iAlt, iBlock)
+                       (Temperature(iAlt, iLon, iLat, iBlock)**DiffExp(iSpecies, jSpecies)))/ &
+                      NDensity(iAlt, iLon, iLat, iBlock)
 
             InvDij = InvDij + &
-                     NDensityS(iLon, iLat, iAlt, jSpecies, iBlock)/ &
-                     (NDensity(iLon, iLat, iAlt, iBlock)*TempDij)
+                     NDensityS(iAlt, iLon, iLat, jSpecies, iBlock)/ &
+                     (NDensity(iAlt, iLon, iLat, iBlock)*TempDij)
           enddo !jSpecies = 1, nSpecies
           MeanDs(iSpecies) = 1.0/InvDij
           MeanLambda(iSpecies) = MeanKE/MeanDs(iSpecies)
@@ -252,40 +252,40 @@ subroutine init_msis
 !!! Add the Centrifugal Forces to the Gravity
 
         do iAlt = -1, nAlts + 2
-          EffectiveGravity(iAlt) = Gravity_GB(iLon, iLat, iAlt, iBlock)
+          EffectiveGravity(iAlt) = Gravity_GB(iAlt, iLon, iLat, iBlock)
         enddo
 
         ! write(*,*) 'INIT_MSIS:  NDENSITY LOOP:'
         do iAlt = 0, nAlts + 2
 
           MeanGravity = -0.5*(EffectiveGravity(iAlt) + EffectiveGravity(iAlt - 1))
-          MeanTemp = 0.5*(Temperature(iLon, iLat, iAlt, iBlock) + Temperature(iLon, iLat, iAlt - 1, iBlock))
+          MeanTemp = 0.5*(Temperature(iAlt, iLon, iLat, iBlock) + Temperature(iAlt - 1, iLon, iLat, iBlock))
 
           MeanMass = 0.0
           do iSpecies = 1, nSpecies
             MeanMass = MeanMass + &
-                       NDensityS(iLon, iLat, iAlt - 1, iSpecies, iBlock)*Mass(iSpecies)/ &
-                       NDensity(iLon, iLat, iAlt - 1, iBlock)
+                       NDensityS(iAlt - 1, iLon, iLat, iSpecies, iBlock)*Mass(iSpecies)/ &
+                       NDensity(iAlt - 1, iLon, iLat, iBlock)
           enddo
 
           InvHa = MeanMass*MeanGravity/(MeanTemp*Boltzmanns_Constant)
 
 !!! MeanMassCalculation
-          NDensity(iLon, iLat, iAlt, iBlock) = 0.0
+          NDensity(iAlt, iLon, iLat, iBlock) = 0.0
 
           do iSpecies = 1, nSpecies
-            NDensityS(iLon, iLat, iAlt, iSpecies, iBlock) = &
-              NDensityS(iLon, iLat, iAlt - 1, iSpecies, iBlock)* &
-              (Temperature(iLon, iLat, iAlt - 1, iBlock)/Temperature(iLon, iLat, iAlt, iBlock))* &
-              exp(-1.0*(Altitude_GB(iLon, iLat, iAlt, iBlock) - &
-                        Altitude_GB(iLon, iLat, iAlt - 1, iBlock))*InvHa)
+            NDensityS(iAlt, iLon, iLat, iSpecies, iBlock) = &
+              NDensityS(iAlt - 1, iLon, iLat, iSpecies, iBlock)* &
+              (Temperature(iAlt - 1, iLon, iLat, iBlock)/Temperature(iAlt, iLon, iLat, iBlock))* &
+              exp(-1.0*(Altitude_GB(iAlt, iLon, iLat, iBlock) - &
+                        Altitude_GB(iAlt - 1, iLon, iLat, iBlock))*InvHa)
 
-            NDensity(iLon, iLat, iAlt, iBlock) = &
-              NDensity(iLon, iLat, iAlt, iBlock) + NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)
+            NDensity(iAlt, iLon, iLat, iBlock) = &
+              NDensity(iAlt, iLon, iLat, iBlock) + NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)
           enddo    !iSpecies
 
           MeanKE = EddyDiffusionCoef* &
-                   (NDensity(iLon, iLat, -1, iBlock)/NDensity(iLon, iLat, iAlt, iBlock))**0.50
+                   (NDensity(-1, iLon, iLat, iBlock)/NDensity(iAlt, iLon, iLat, iBlock))**0.50
 
           do iSpecies = 1, nSpecies
             InvDij = 0.0
@@ -295,12 +295,12 @@ subroutine init_msis
 
               TempDij = (1.0e+02)* &
                         (Diff0(iSpecies, jSpecies)* &
-                         (Temperature(iLon, iLat, iAlt, iBlock)**DiffExp(iSpecies, jSpecies)))/ &
-                        NDensity(iLon, iLat, iAlt, iBlock)
+                         (Temperature(iAlt, iLon, iLat, iBlock)**DiffExp(iSpecies, jSpecies)))/ &
+                        NDensity(iAlt, iLon, iLat, iBlock)
 
               InvDij = InvDij + &
-                       NDensityS(iLon, iLat, iAlt, jSpecies, iBlock)/ &
-                       (NDensity(iLon, iLat, iAlt, iBlock)*TempDij)
+                       NDensityS(iAlt, iLon, iLat, jSpecies, iBlock)/ &
+                       (NDensity(iAlt, iLon, iLat, iBlock)*TempDij)
 
             enddo !jSpecies = 1, nSpecies
 
@@ -310,38 +310,38 @@ subroutine init_msis
 
           enddo !iSpecies = 1, nSpecies
 
-          MeanMajorMass(iLon, iLat, iAlt) = 0.0
+          MeanMajorMass(iAlt, iLon, iLat, iBlock) = 0.0
           do iSpecies = 1, nSpecies
-            MeanMajorMass(iLon, iLat, iAlt) = &
-              MeanMajorMass(iLon, iLat, iAlt) + &
-              NDensityS(iLon, iLat, iAlt, iSpecies, iBlock)*Mass(iSpecies)/ &
-              NDensity(iLon, iLat, iAlt, iBlock)
+            MeanMajorMass(iAlt, iLon, iLat, iBlock) = &
+              MeanMajorMass(iAlt, iLon, iLat, iBlock) + &
+              NDensityS(iAlt, iLon, iLat, iSpecies, iBlock)*Mass(iSpecies)/ &
+              NDensity(iAlt, iLon, iLat, iBlock)
           enddo
 
-          !write(*,*) 'iAlt, Altitude_GB',iAlt, Altitude_GB(iLon,iLat,iAlt,iBlock)
+          !write(*,*) 'iAlt, Altitude_GB',iAlt, Altitude_GB(iAlt,iLon,iLat,iBlock)
         enddo  !iAlt
-      enddo   ! Lats
-    enddo    ! Lons
+      enddo   ! Lons
+    enddo    ! Lats
   enddo    ! Blocks
 
 !!! Set all of the very minor species to fixed mixing ratios (initially)
   do iBlock = 1, nBlocks
-    do iLon = -1, nLons + 2
+    do iSpecies = nSpecies + 1, nSpeciesTotal
       do iLat = -1, nLats + 2
-        do iAlt = -1, nAlts + 2
-          do iSpecies = nSpecies + 1, nSpeciesTotal
-            NDensityS(iLon, iLat, iAlt, iSpecies, iBlock) = &
-              max(1.0e+01, NDensity(iLon, iLat, iAlt, iBlock)*MinorMixing(iSpecies))
-          enddo !iSpecies
-        enddo  !iAlt
-      enddo   ! Lats
-    enddo    ! Lons
+        do iLon = -1, nLons + 2
+          do iAlt = -1, nAlts + 2
+            NDensityS(iAlt, iLon, iLat, iSpecies, iBlock) = &
+              max(1.0e+01, NDensity(iAlt, iLon, iLat, iBlock)*MinorMixing(iSpecies))
+          enddo  !iAlt
+        enddo   ! Lons
+      enddo    ! Lats
+    enddo !iSpecies
   enddo    ! Blocks
 
   do iBlock = 1, nBlocks
-    Rho(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock) = &
-      MeanMajorMass(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)* &
-      NDensity(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, iBlock)
+    Rho(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock) = &
+      MeanMajorMass(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)* &
+      NDensity(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, iBlock)
 
   enddo
 
@@ -353,18 +353,18 @@ subroutine init_msis
       do iLon = -1, nLons + 2
         do iAlt = -1, nAlts + 2
 
-          !TempUnit(iLon,iLat,iAlt) = MeanMajorMass(iLon,iLat,iAlt)/Boltzmanns_Constant
-          TempUnit(iLon, iLat, iAlt) = Mass(iN2_)/Boltzmanns_Constant
+          !TempUnit(iAlt,iLon,iLat,iBlock) = MeanMajorMass(iAlt,iLon,iLat,iBlock)/Boltzmanns_Constant
+          TempUnit(iAlt, iLon, iLat, iBlock) = Mass(iN2_)/Boltzmanns_Constant
 !!! Scale Temps to the GITM Format
-          Temperature(iLon, iLat, iAlt, iBlock) = &
-            Temperature(iLon, iLat, iAlt, iBlock)/TempUnit(iLon, iLat, iAlt)
+          Temperature(iAlt, iLon, iLat, iBlock) = &
+            Temperature(iAlt, iLon, iLat, iBlock)/TempUnit(iAlt, iLon, iLat, iBlock)
 !!! Reduce HCN by factor of 10 from VDH's values
 
           do iIon = 1, nIons - 1
-            IDensityS(iLon, iLat, iAlt, iIon, iBlock) = &
+            IDensityS(iAlt, iLon, iLat, iIon, iBlock) = &
               1.0
           enddo
-          IDensityS(iLon, iLat, iAlt, ie_, iBlock) = &
+          IDensityS(iAlt, iLon, iLat, ie_, iBlock) = &
             nIons - 1
 
         enddo
@@ -375,9 +375,9 @@ subroutine init_msis
 !iBlock = 1
 !        do iAlt = -1, nAlts + 2
 !          write(*,*) 'iAlt, Alt, RadDist, Temperature = ',&
-!                      iAlt, Altitude_GB(1,1,iAlt,iBlock), &
-!                      RadialDistance_GB(1,1,iAlt,iBlock), &
-!                            Temperature(1,1,iAlt,iBlock)
+!                      iAlt, Altitude_GB(iAlt,1,1,iBlock), &
+!                      RadialDistance_GB(iAlt,1,1,iBlock), &
+!                            Temperature(iAlt,1,1,iBlock)
 !        enddo
 !write(*,*) '---------- END OF INIT_MSIS CHECK '
 
@@ -417,7 +417,7 @@ subroutine calc_densityscaling(iBlock, T0, MeanMass, DenScaling)
     do iLon = -1, nLons + 2
       ExponentArg = &
         1.5*(GravConstant*Mass_Saturn/a_titan)* &
-        ((RadialDistance_GB(iLon, iLat, 0, iBlock)/a_titan)**2.0)* &
+        ((RadialDistance_GB(0, iLon, iLat, iBlock)/a_titan)**2.0)* &
         (MeanMass/(Boltzmanns_Constant*T0))
 
       DenScaling(iLon, iLat) = &

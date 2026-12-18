@@ -66,11 +66,12 @@ module ModCO2Fomichev
   ! This is just a minimal value:
   real :: oBase = 0.0005
 
-  ! GITM values:
-  real :: gitm_x0(nLons, nLats, -1:nAlts + 2)
-  real :: gitm_temp(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)
-  real :: gitm_co2_int(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2)
-  integer :: gitm_iX(nLons, nLats, -1:nAlts + 2)
+  ! GITM values (per-block scratch, allocated on first use in
+  ! calc_co2fomichev_cooling):
+  real, allocatable :: gitm_x0(:, :, :, :)        ! (-1:nAlts+2, nLons, nLats, nBlocksMax)
+  real, allocatable :: gitm_temp(:, :, :, :)      ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, nBlocksMax)
+  real, allocatable :: gitm_co2_int(:, :, :, :)   ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, nBlocksMax)
+  integer, allocatable :: gitm_iX(:, :, :, :)     ! (-1:nAlts+2, nLons, nLats, nBlocksMax)
   real :: gitm_t(-1:nAlts + 2)
 
 contains
@@ -309,12 +310,14 @@ contains
   !
   ! ----------------------------------------------------------------
 
-  subroutine calc_gitm_x0
+  subroutine calc_gitm_x0(iBlock)
+
+    integer, intent(in) :: iBlock
 
     ! Equation 1: (pressure is supposed to be in mbar,
     !              but gitm is in pascals -> 1e3 goes to 1e5)
-    gitm_x0 = log(1e5/pressure(1:nLons, 1:nLats, :, 1))
-    gitm_iX = ceiling((gitm_x0 - x0(1))/dx0) + 1
+    gitm_x0(:, :, :, iBlock) = log(1e5/pressure(:, 1:nLons, 1:nLats, iBlock))
+    gitm_iX(:, :, :, iBlock) = ceiling((gitm_x0(:, :, :, iBlock) - x0(1))/dx0) + 1
 
   end subroutine calc_gitm_x0
 
@@ -322,25 +325,32 @@ contains
   !
   ! ----------------------------------------------------------------
 
-  subroutine calc_gitm_co2integral
+  subroutine calc_gitm_co2integral(iBlock)
 
-    integer :: iAlt
+    integer, intent(in) :: iBlock
 
-    gitm_co2_int(:, :, nAlts + 2) = &
-      NDensityS(:, :, nAlts + 2, iCO2_, 1)*dAlt_GB(:, :, nAlts + 2, 1)
-    do iAlt = nAlts + 1, 0, -1
-      gitm_co2_int(:, :, iAlt) = &
-        gitm_co2_int(:, :, iAlt + 1) + &
-        (NDensityS(:, :, iAlt - 1, iCO2_, 1) + &
-         NDensityS(:, :, iAlt, iCO2_, 1))/2*dAlt_GB(:, :, iAlt, 1)
+    integer :: iAlt, iLon, iLat
+
+    ! Column integral from the top down (iAlt direction kept)
+    do iLat = -1, nLats + 2
+      do iLon = -1, nLons + 2
+        gitm_co2_int(nAlts + 2, iLon, iLat, iBlock) = &
+          NDensityS(nAlts + 2, iLon, iLat, iCO2_, iBlock)*dAlt_GB(nAlts + 2, iLon, iLat, iBlock)
+        do iAlt = nAlts + 1, 0, -1
+          gitm_co2_int(iAlt, iLon, iLat, iBlock) = &
+            gitm_co2_int(iAlt + 1, iLon, iLat, iBlock) + &
+            (NDensityS(iAlt - 1, iLon, iLat, iCO2_, iBlock) + &
+             NDensityS(iAlt, iLon, iLat, iCO2_, iBlock))/2*dAlt_GB(iAlt, iLon, iLat, iBlock)
+        enddo
+        iAlt = -1
+        gitm_co2_int(iAlt, iLon, iLat, iBlock) = &
+          gitm_co2_int(iAlt + 1, iLon, iLat, iBlock) + &
+          NDensityS(iAlt, iLon, iLat, iCO2_, iBlock)*dAlt_GB(iAlt, iLon, iLat, iBlock)
+      enddo
     enddo
-    iAlt = -1
-    gitm_co2_int(:, :, iAlt) = &
-      gitm_co2_int(:, :, iAlt + 1) + &
-      NDensityS(:, :, iAlt, iCO2_, 1)*dAlt_GB(:, :, iAlt, 1)
 
     ! Convert to /cm2:
-    gitm_co2_int = gitm_co2_int/1e4
+    gitm_co2_int(:, :, :, iBlock) = gitm_co2_int(:, :, :, iBlock)/1e4
 
   end subroutine calc_gitm_co2integral
 
@@ -365,9 +375,9 @@ contains
   !
   ! ----------------------------------------------------------------
 
-  subroutine push_gitm_with_r(iLon, iLat, iAlt, iAltX)
+  subroutine push_gitm_with_r(iLon, iLat, iAlt, iAltX, iBlock)
 
-    integer, intent(in) :: iLon, iLat, iAlt, iAltX
+    integer, intent(in) :: iLon, iLat, iAlt, iAltX, iBlock
     real :: r
 
     integer :: iAltG
@@ -375,34 +385,34 @@ contains
     iAltG = iAlt
     r = -1
     do while (r < 0)
-      r = (gitm_x0(iLon, iLat, iAltG + 1) - x0Whole(iAltX))/ &
-          (gitm_x0(iLon, iLat, iAltG + 1) - gitm_x0(iLon, iLat, iAltG))
+      r = (gitm_x0(iAltG + 1, iLon, iLat, iBlock) - x0Whole(iAltX))/ &
+          (gitm_x0(iAltG + 1, iLon, iLat, iBlock) - gitm_x0(iAltG, iLon, iLat, iBlock))
       if (r < 0) iAltG = iAltG + 1
     enddo
 
     tempWhole(iAltX) = &
-      r*gitm_temp(iLon, iLat, iAlt) + &
-      (1 - r)*gitm_temp(iLon, iLat, iAlt + 1)
+      r*gitm_temp(iAlt, iLon, iLat, iBlock) + &
+      (1 - r)*gitm_temp(iAlt + 1, iLon, iLat, iBlock)
     ndenWhole(iAltX) = &
-      r*nDensity(iLon, iLat, iAlt, 1) + &
-      (1 - r)*nDensity(iLon, iLat, iAlt + 1, 1)
+      r*nDensity(iAlt, iLon, iLat, iBlock) + &
+      (1 - r)*nDensity(iAlt + 1, iLon, iLat, iBlock)
     n2Whole(iAltX) = ( &
-                     r*nDensityS(iLon, iLat, iAlt, iN2_, 1) + &
-                     (1 - r)*nDensityS(iLon, iLat, iAlt + 1, iN2_, 1))/ndenWhole(iAltX)
+                     r*nDensityS(iAlt, iLon, iLat, iN2_, iBlock) + &
+                     (1 - r)*nDensityS(iAlt + 1, iLon, iLat, iN2_, iBlock))/ndenWhole(iAltX)
     o2Whole(iAltX) = ( &
-                     r*nDensityS(iLon, iLat, iAlt, iO2_, 1) + &
-                     (1 - r)*nDensityS(iLon, iLat, iAlt + 1, iO2_, 1))/ndenWhole(iAltX)
+                     r*nDensityS(iAlt, iLon, iLat, iO2_, iBlock) + &
+                     (1 - r)*nDensityS(iAlt + 1, iLon, iLat, iO2_, iBlock))/ndenWhole(iAltX)
     co2Whole(iAltX) = ( &
-                      r*nDensityS(iLon, iLat, iAlt, iCO2_, 1) + &
-                      (1 - r)*nDensityS(iLon, iLat, iAlt + 1, iCO2_, 1))/ndenWhole(iAltX)
+                      r*nDensityS(iAlt, iLon, iLat, iCO2_, iBlock) + &
+                      (1 - r)*nDensityS(iAlt + 1, iLon, iLat, iCO2_, iBlock))/ndenWhole(iAltX)
     oWhole(iAltX) = ( &
-                    r*nDensityS(iLon, iLat, iAlt, iO_3P_, 1) + &
-                    (1 - r)*nDensityS(iLon, iLat, iAlt + 1, iO_3P_, 1) + &
-                    r*nDensityS(iLon, iLat, iAlt, iO_1D_, 1) + &
-                    (1 - r)*nDensityS(iLon, iLat, iAlt + 1, iO_1D_, 1))/ndenWhole(iAltX)
+                    r*nDensityS(iAlt, iLon, iLat, iO_3P_, iBlock) + &
+                    (1 - r)*nDensityS(iAlt + 1, iLon, iLat, iO_3P_, iBlock) + &
+                    r*nDensityS(iAlt, iLon, iLat, iO_1D_, iBlock) + &
+                    (1 - r)*nDensityS(iAlt + 1, iLon, iLat, iO_1D_, iBlock))/ndenWhole(iAltX)
     uWhole(iAltX) = ( &
-                    r*gitm_co2_int(iLon, iLat, iAlt) + &
-                    (1 - r)*gitm_co2_int(iLon, iLat, iAlt + 1))
+                    r*gitm_co2_int(iAlt, iLon, iLat, iBlock) + &
+                    (1 - r)*gitm_co2_int(iAlt + 1, iLon, iLat, iBlock))
 
   end subroutine push_gitm_with_r
 
@@ -410,9 +420,9 @@ contains
   !
   ! ----------------------------------------------------------------
 
-  subroutine move_to_x0_grid(iLon, iLat)
+  subroutine move_to_x0_grid(iLon, iLat, iBlock)
 
-    integer, intent(in) :: iLon, iLat
+    integer, intent(in) :: iLon, iLat, iBlock
     integer :: iAltG, iAltX
     real :: r
 
@@ -425,13 +435,13 @@ contains
     uWhole = 0.0
 
     do iAltG = 1, nAlts - 1
-      iAltX = gitm_iX(iLon, iLat, iAltG)
+      iAltX = gitm_iX(iAltG, iLon, iLat, iBlock)
       if (iAltX <= nX0sWhole) then
-        call push_gitm_with_r(iLon, iLat, iAltG, iAltX)
-        do while (iAltX < gitm_iX(iLon, iLat, iAltG + 1))
+        call push_gitm_with_r(iLon, iLat, iAltG, iAltX, iBlock)
+        do while (iAltX < gitm_iX(iAltG + 1, iLon, iLat, iBlock))
           iAltX = iAltX + 1
           if (iAltX <= nX0sWhole) then
-            call push_gitm_with_r(iLon, iLat, iAltG, iAltX)
+            call push_gitm_with_r(iLon, iLat, iAltG, iAltX, iBlock)
           endif
         enddo
       endif
@@ -457,25 +467,25 @@ contains
   !
   ! ----------------------------------------------------------------
 
-  subroutine move_to_gitm_grid(iLon, iLat)
+  subroutine move_to_gitm_grid(iLon, iLat, iBlock)
 
-    integer, intent(in) :: iLon, iLat
+    integer, intent(in) :: iLon, iLat, iBlock
     integer :: iAltG, iAltX
     real :: r
 
-    CO2Cooling(iLon, iLat, :) = 0.0
+    CO2Cooling(:, iLon, iLat, iBlock) = 0.0
     do iAltG = 1, nAlts - 1
-      iAltX = gitm_iX(iLon, iLat, iAltG)
+      iAltX = gitm_iX(iAltG, iLon, iLat, iBlock)
       if (iAltX <= nX0sWhole) then
-        r = (gitm_x0(iLon, iLat, iAltG) - x0Whole(iAltX - 1))/(x0Whole(iAltX) - x0Whole(iAltX - 1))
-        CO2Cooling(iLon, iLat, iAltG) = &
+        r = (gitm_x0(iAltG, iLon, iLat, iBlock) - x0Whole(iAltX - 1))/(x0Whole(iAltX) - x0Whole(iAltX - 1))
+        CO2Cooling(iAltG, iLon, iLat, iBlock) = &
           (1.0 - r)*epsilonWhole(iAltX - 1) + r*epsilonWhole(iAltX)
       endif
     enddo
 
     ! Epsilon was in ergs / g / s and we need it in W/m
     ! GITM expects cooling to be positive, since it subtracts things
-    CO2Cooling(iLon, iLat, :) = -CO2Cooling(iLon, iLat, :)*1e-7*(rho(iLon, iLat, 1:nAlts, 1)*1000.0)
+    CO2Cooling(:, iLon, iLat, iBlock) = -CO2Cooling(:, iLon, iLat, iBlock)*1e-7*(rho(1:nAlts, iLon, iLat, iBlock)*1000.0)
 
   end subroutine move_to_gitm_grid
 
@@ -712,19 +722,32 @@ contains
   !    - map back to GITM grid
   ! ----------------------------------------------------------------
 
-  subroutine calc_co2fomichev_cooling
+  subroutine calc_co2fomichev_cooling(iBlock)
+
+    integer, intent(in) :: iBlock
 
     integer :: iLon, iLat, j
 
-    gitm_temp = temperature(:, :, :, 1)*tempunit
+    if (.not. allocated(gitm_x0)) then
+      allocate(gitm_x0(-1:nAlts + 2, nLons, nLats, nBlocksMax))
+      allocate(gitm_temp(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+      allocate(gitm_co2_int(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+      allocate(gitm_iX(-1:nAlts + 2, nLons, nLats, nBlocksMax))
+      gitm_x0 = 0.0
+      gitm_temp = 0.0
+      gitm_co2_int = 0.0
+      gitm_iX = 0
+    endif
 
-    call calc_gitm_x0
-    call calc_gitm_co2integral
+    gitm_temp(:, :, :, iBlock) = temperature(:, :, :, iBlock)*tempunit(:, :, :, iBlock)
+
+    call calc_gitm_x0(iBlock)
+    call calc_gitm_co2integral(iBlock)
 
     do iLat = 1, nLats
       do iLon = 1, nLons
 
-        call move_to_x0_grid(iLon, iLat)
+        call move_to_x0_grid(iLon, iLat, iBlock)
 
         call calc_dz
         call complete_co2integral
@@ -734,14 +757,14 @@ contains
         call calc_region2_cooling
         call calc_region3_cooling
 
-        call move_to_gitm_grid(iLon, iLat)
+        call move_to_gitm_grid(iLon, iLat, iBlock)
 
       enddo
     enddo
 
     ! I need to figure out why it is sometime positive.
-    where (co2cooling < 0)
-      co2cooling = 0.0
+    where (co2cooling(:, :, :, iBlock) < 0)
+      co2cooling(:, :, :, iBlock) = 0.0
     end where
 
   end subroutine calc_co2fomichev_cooling

@@ -38,10 +38,16 @@ our $OS;
 # src/Makefile (needs fixing for Linux/ifort compiler)
 my $SrcMakefile     = "src/Makefile";
 
-# Grid size variables
-my $NameGridFile="src/ModSize.f90";          # File with actual grid size
+# Grid size variables. The cells per block are set only in BATL's size file
+# (nI, nJ, nK = nAlts, nLons, nLats); src/ModSize.f90 takes them from there
+# and holds the default number of blocks per processor (nBlocksMax).
+my $NameGridFile="src/ModSize.f90";          # nBlocksMax
+my $NameGridOrig="src/ModSize.f90.orig";
+my $NameBatlSizeFile="srcUABATL/BATL_size.f90"; # cells per block
+my $NameBatlSizeOrig="srcUABATL/BATL_size_orig.f90";
 my $GridSize;
 my ($nLon, $nLat, $nAlt, $MaxBlock);
+my $IsOldModSize = 0; # src/ModSize.f90 from before BATL_size.f90 held the size
 
 # Planet variables
 my $ModPlanet = "ModPlanet.f90";
@@ -119,7 +125,19 @@ if ($Install and not $IsCompGitm){
 
 &set_planet if $Planet and $Planet ne $PlanetOrig;
 
-&show_settings_ if $Show; 
+# Create the size files that are missing (with the current values), and
+# move an old ModSize.f90 (it set the block size itself) to BATL_size.f90
+if($IsOldModSize and not ($NewGridSize and $NewGridSize ne $GridSize)){
+    print "Moving the block size $nLon,$nLat,$nAlt from $NameGridFile to $NameBatlSizeFile\n";
+    &set_batl_size;
+    &set_max_block;
+}
+&set_batl_size unless -f $NameBatlSizeFile;
+&set_max_block unless -f $NameGridFile;
+
+# GITM's settings (block size), then the general ones (show_settings_ exits)
+&show_settings if $Show;
+&show_settings_ if $Show;
 
 print "Config.pl -g=$GridSize\n" if $ShowGridSize and not $Show;
 
@@ -165,23 +183,45 @@ sub modify_utilities{
 ############################################################################
 sub get_settings{
 
-    # Read size of the grid from $NameGridFile
-    open(FILE,$NameGridFile) or die "$ERROR could not open $NameGridFile\n";
+    # Cells per block from BATL's size file (the template if not created yet)
+    my $File = -f $NameBatlSizeFile ? $NameBatlSizeFile : $NameBatlSizeOrig;
+    open(FILE,$File) or die "$ERROR could not open $File\n";
     while(<FILE>){
 	next if /^\s*!/; # skip commented out lines
-        $nLon=$1         if /\bnLons\s*=\s*(\d+)/i;
-	$nLat=$1         if /\bnLats\s*=\s*(\d+)/i;
-	$nAlt=$1         if /\bnAlts\s*=\s*(\d+)/i;
-	$MaxBlock=$1     if /\bnBlocksMax\s*=\s*(\d+)/i;
-	last if $nLon and $nLat and $nAlt and $MaxBlock;
+	($nAlt, $nLon, $nLat) = ($1, $2, $3)
+	    if /\bnI\s*=\s*(\d+)\s*,\s*nJ\s*=\s*(\d+)\s*,\s*nK\s*=\s*(\d+)/;
     }
     close FILE;
+    die "$ERROR could not read nI, nJ, nK from $File\n" unless length($nLat);
 
-    die "$ERROR could not read nLon from $NameGridFile\n" unless length($nLon);
-    die "$ERROR could not read nLat from $NameGridFile\n" unless length($nLat);
-    die "$ERROR could not read nAlt from $NameGridFile\n" unless length($nAlt);
-    die "$ERROR could not read MaxBlock from $NameGridFile\n" 
-	unless length($MaxBlock);
+    # Default number of blocks per processor from ModSize
+    $File = -f $NameGridFile ? $NameGridFile : $NameGridOrig;
+    open(FILE,$File) or die "$ERROR could not open $File\n";
+    while(<FILE>){
+	next if /^\s*!/; # skip commented out lines
+	$MaxBlock=$1     if /\bnBlocksMax\s*=\s*(\d+)/i;
+    }
+    close FILE;
+    die "$ERROR could not read nBlocksMax from $File\n" unless length($MaxBlock);
+
+    # A ModSize.f90 written before the block size moved to BATL_size.f90
+    # sets nLons, nLats and nAlts itself: those are the sizes last chosen
+    # with -g, so they replace whatever BATL_size.f90 holds (see migration)
+    if(-f $NameGridFile){
+	open(FILE,$NameGridFile) or die "$ERROR could not open $NameGridFile\n";
+	my ($n1, $n2, $n3);
+	while(<FILE>){
+	    next if /^\s*!/;
+	    $n1=$1 if /^\s*integer\s*,\s*parameter\s*::\s*nLons\s*=\s*(\d+)/i;
+	    $n2=$1 if /^\s*integer\s*,\s*parameter\s*::\s*nLats\s*=\s*(\d+)/i;
+	    $n3=$1 if /^\s*integer\s*,\s*parameter\s*::\s*nAlts\s*=\s*(\d+)/i;
+	}
+	close FILE;
+	if(length($n1) and length($n2) and length($n3)){
+	    ($nLon, $nLat, $nAlt) = ($n1, $n2, $n3);
+	    $IsOldModSize = 1;
+	}
+    }
 
     $GridSize = "$nLon,$nLat,$nAlt,$MaxBlock";
 
@@ -215,8 +255,6 @@ sub install_code{
 
 sub set_grid_size{
 
-    print "Writing new grid size $NewGridSize into $NameGridFile...\n";
-
     $GridSize = $NewGridSize;
 
     if($GridSize=~/^\d+,\d+,\d+,\d+$/){
@@ -229,21 +267,69 @@ sub set_grid_size{
 	die "$ERROR -b=$MaxBlock should be a positive integer\n";
     }
 
-    @ARGV = ($NameGridFile);
-    while(<>){
-	if(/^\s*!/){print; next} # Skip commented out lines
-	s/\b(nLons\s*=[^\d]*)(\d+)/$1$nLon/i;
-	s/\b(nLats\s*=[^\d]*)(\d+)/$1$nLat/i;
-	s/\b(nAlts\s*=[^\d]*)(\d+)/$1$nAlt/i;
-	s/\b(nBlocksMax\s*=[^\d]*)(\d+)/$1$MaxBlock/i;
-	print;
-    }
+    &set_batl_size;
+    &set_max_block;
+}
 
+############################################################################
+
+sub set_max_block{
+
+    # ModSize.f90 holds the default number of blocks per processor. A
+    # ModSize.f90 from before the size moved to BATL_size.f90 (it set
+    # nLons, nLats and nAlts itself) is replaced by the template.
+    my $IsCurrent = 0;
+    if(-f $NameGridFile){
+	open(my $fh, $NameGridFile) or die "$ERROR could not open $NameGridFile\n";
+	while(<$fh>){ $IsCurrent = 1 if /^\s*use UABATL_size/i }
+	close $fh;
+    }
+    print "Writing nBlocksMax=$MaxBlock into $NameGridFile\n";
+    my $File = $IsCurrent ? $NameGridFile : $NameGridOrig;
+    open(my $in, $File) or die "$ERROR could not open $File\n";
+    my @Lines = <$in>;
+    close $in;
+    open(my $out, ">", $NameGridFile) or die "$ERROR could not write $NameGridFile\n";
+    foreach (@Lines){
+	s/\b(nBlocksMax\s*=[^\d]*)(\d+)/$1$MaxBlock/i unless /^\s*!/;
+	print $out $_;
+    }
+    close $out;
+}
+
+############################################################################
+
+sub set_batl_size{
+
+    # BATL index order is (alt, lon, lat): nI=nAlts, nJ=nLons, nK=nLats, nG=2.
+    # 1D GITM (nLons=nLats=1) is 1D BATL along the first (altitude) index.
+    die "$ERROR nLons and nLats must both be 1 (1D) or both be > 1\n"
+	if ($nLon == 1) != ($nLat == 1);
+    if($nLon > 1){
+	# BATL refines a block into halves: odd sizes work for a grid that is
+	# not refined (GITM stops if AMR is requested)
+	warn "$WARNING nLons=$nLon or nLats=$nLat is odd: the grid cannot be refined (AMR)\n"
+	    if $nLon % 2 or $nLat % 2;
+	die "$ERROR nAlts=$nAlt must be at least 4\n" if $nAlt < 4;
+    }
+    print "Writing block size nI,nJ,nK=nAlts,nLons,nLats=$nAlt,$nLon,$nLat into $NameBatlSizeFile\n";
+    open(my $in, $NameBatlSizeOrig) or die "$ERROR could not open $NameBatlSizeOrig\n";
+    open(my $out, ">", $NameBatlSizeFile) or die "$ERROR could not write $NameBatlSizeFile\n";
+    while(<$in>){
+	s/\b(nI\s*=\s*)\d+(\s*,\s*nJ\s*=\s*)\d+(\s*,\s*nK\s*=\s*)\d+/$1$nAlt$2$nLon$3$nLat/;
+	s/\b(nG\s*=\s*)\d+/${1}2/;
+	print $out $_;
+    }
+    close $in; close $out;
 }
 
 ############################################################################
 
 sub set_planet{
+
+    die "$ERROR GITM on BATL supports Earth only; $Planet is not maintained.\n"
+	unless $Planet eq 'Earth';
+
     $PlanetOrig = $Planet;
 
     chdir "src" or die "Could not change directory to src\n";
@@ -266,11 +352,14 @@ sub set_planet{
 
     &shell_command("cd srcData ; cp $Planet/UAM.in.$Planet UAM.in");
 
-    if($Planet eq 'Earth'){
-          $nLon = 9;
-          $nLat = 9;
+    # Planet defaults only when no explicit -g was given
+    if($NewGridSize){
+          # keep the grid set by -g
+    }elsif($Planet eq 'Earth'){
+          $nLon = 8;
+          $nLat = 8;
           $nAlt = 50;
-          $MaxBlock = 1;
+          $MaxBlock = 4;
     }elsif($Planet eq 'LV-426'){
           $nLon = 9;
           $nLat = 9;
@@ -308,8 +397,8 @@ sub set_planet{
 
 sub show_settings{
 
-    print "Number of cells in a block: nLon=$nLon, nLat=$nLat, nAlt=$nAlt\n";
-    print "Max. number of blocks     : MaxBlock=$MaxBlock\n";
+    print "Number of cells in a block: nLon=$nLon, nLat=$nLat, nAlt=$nAlt ($NameBatlSizeFile)\n";
+    print "Max. number of blocks     : MaxBlock=$MaxBlock ($NameGridFile, #GRIDBLOCK in UAM.in overrides it)\n";
     print "Planet=$PlanetOrig\n";
 }
 

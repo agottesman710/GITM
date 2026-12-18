@@ -83,19 +83,18 @@ subroutine calc_eddy_diffusion_coefficient(iBlock)
 
   KappaEddyDiffusion = 0.
 
-!  do iAlt = -1, nAlts+2
+!  do iLat = 1, nLats
+!     do iLon = 1, nLons
+!        do iAlt = -1, nAlts+2
 !
-!     do iLat = 1, nLats
-!        do iLon = 1, nLons
+!           if (pressure(iAlt,iLon,iLat,iBlock) >EddyDiffusionPressure0) then
+!              KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) = EddyDiffusionCoef
 !
-!           if (pressure(iLon,iLat,iAlt,iBlock) >EddyDiffusionPressure0) then
-!              KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) = EddyDiffusionCoef
-!
-!           else if (pressure(iLon,iLat,iAlt,iBlock) > &
+!           else if (pressure(iAlt,iLon,iLat,iBlock) > &
 !                EddyDiffusionPressure1) then
 !
-!              KappaEddyDiffusion(iLon,iLat,iAlt,iBlock) = EddyDiffusionCoef * &
-!                   (pressure(iLon,iLat,iAlt,iBlock) - &
+!              KappaEddyDiffusion(iAlt,iLon,iLat,iBlock) = EddyDiffusionCoef * &
+!                   (pressure(iAlt,iLon,iLat,iBlock) - &
 !                   EddyDiffusionPressure1)/&
 !                   (EddyDiffusionPressure0 - EddyDiffusionPressure1)
 !

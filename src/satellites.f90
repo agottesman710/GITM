@@ -185,6 +185,7 @@ subroutine move_satellites
   use ModGITM, only: nBlocks, dt, iProc
   use ModTime, only: CurrentTime, tSimulation
   use ModConstants, only: pi !alex
+  use ModSizeGitm, only: Unused_B
   implicit none
 
   integer :: iSat, iPos, iLine = 1, i, iBlock, iOut
@@ -255,6 +256,7 @@ subroutine move_satellites
         enddo
 
         do iBlock = 1, nBlocks
+          if (Unused_B(iBlock)) cycle
 
           write(cPos, '(i3.3)') iPos
           cTmp = cSatFileName(iSat)
@@ -351,6 +353,7 @@ subroutine move_satellites
             CurrentSatellitePosition = SatCurrentPos(iSat, :, iPos)
             CurrentSatelliteName = cSatFileName(iSat) (l1:l2)//"_"//cPos
             do iBlock = 1, nBlocks
+              if (Unused_B(iBlock)) cycle
 !                 call output_1d("UA/data/",cName,iBlock, &
 !                      SatCurrentPos(iSat,:,iPos))
               call output("UA/data/", iBlock, iOut)

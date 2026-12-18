@@ -8,6 +8,7 @@ subroutine add_sources
   use ModSources
   use ModInputs
   use ModUserGITM
+  use ModOutputProducers, only: add_usr_output
 
   implicit none
 
@@ -15,7 +16,7 @@ subroutine add_sources
   integer :: iDir, iIon
   logical :: IsFirstTime = .true.
 
-  real :: change(1:nLons, 1:nLats, 1:nAlts)
+  real :: change(1:nAlts, 1:nLons, 1:nLats)
 
   call report("add_sources", 2)
 
@@ -29,7 +30,22 @@ subroutine add_sources
     IsFirstTime = .false.
   endif
 
+  ! The potential and the aurora (get_potential) are computed for all local
+  ! blocks before the source terms, so that the reductions over all blocks
+  ! (cross polar cap potential, aurora checks) see every block of this step.
+  ! calc_physics provides MLT for the current time.
   do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
+    call calc_physics(iBlock)
+    call get_potential(iBlock)
+  enddo
+  ! Reductions over all blocks (every processor, with or without blocks)
+  call get_potential(0)
+  ! Hemispheric power reset and aurora normalization over all blocks
+  call prepare_aurora
+
+  do iBlock = 1, nBlocks
+    if (Unused_B(iBlock)) cycle
 
     ! All the physics is left out or added in in calc_GITM_sources.  If
     ! you want to turn something off, look for the UseWhatever variable
@@ -51,31 +67,33 @@ subroutine add_sources
     ! JMB:  07/13/2017.
     ! 2nd order conduction update:  Separately add Conduction to this
     ! because Conduction now spans(0:nAlts+1)
-    Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-      Temperature(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
-      Dt*(LowAtmosRadRate(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-          /TempUnit(1:nLons, 1:nLats, 1:nAlts) &
-          - RadCooling(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-          + EuvHeating(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-          + PhotoElectronHeating(1:nLons, 1:nLats, 1:nAlts, iBlock) &
-          + JouleHeating &
-          + ElectronHeating &
-          + QnirTOT(1:nLons, 1:nLats, 1:nAlts, iBlock)) &
-      + ChemicalHeatingRate &
-      + UserHeatingRate(1:nLons, 1:nLats, 1:nAlts, iBlock)
+    Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+      Temperature(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
+      Dt*(LowAtmosRadRate(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          /TempUnit(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          - RadCooling(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          + EuvHeating(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          + PhotoElectronHeating(1:nAlts, 1:nLons, 1:nLats, iBlock) &
+          + JouleHeating(:, :, :, iBlock) &
+          + ElectronHeating(:, :, :, iBlock) &
+          + QnirTOT(1:nAlts, 1:nLons, 1:nLats, iBlock)) &
+      + ChemicalHeatingRate(:, :, :, iBlock) &
+      + UserHeatingRate(1:nAlts, 1:nLons, 1:nLats, iBlock)
 
-    Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) = &
-      Temperature(1:nLons, 1:nLats, 0:nAlts + 1, iBlock) &
-      + Conduction(1:nLons, 1:nLats, 0:nAlts + 1)
+    Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) = &
+      Temperature(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) &
+      + Conduction(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
     call report("done with temperature (add_sources)", 5)
 
     !-------------------------------------------
     ! This is an example of a user output:
+    ! 'Joule Heating' is pre-registered in init_usr_output_registry (user.f90);
+    ! add_usr_output stores it into that slot by name (no slot bookkeeping).
     !-------------------------------------------
 
-    UserData3D(:, :, :, 1, iBlock) = 0.0
-    UserData3D(1:nLons, 1:nLats, 1:nAlts, 1, iBlock) = JouleHeating
+    call add_usr_output(JouleHeating(:, :, :, iBlock), 'Joule Heating', 'K/s', &
+                        iBlock=iBlock)
 
     !-------------------------------------------------------------------------
     ! Neutral Velocity Source Terms
@@ -84,25 +102,25 @@ subroutine add_sources
      !! To turn off IonDrag, turn UseIonDrag=.false. in UAM.in
     do iDir = 1, 3
       ! Ion drag + gravity wave acceleration are defined 1 - nAlts
-      Velocity(1:nLons, 1:nLats, 1:nAlts, iDir, iBlock) = &
-        Velocity(1:nLons, 1:nLats, 1:nAlts, iDir, iBlock) + &
-        Dt*IonDrag(:, :, :, iDir) + GWAccel(:, :, :, iDir)
+      Velocity(1:nAlts, 1:nLons, 1:nLats, iDir, iBlock) = &
+        Velocity(1:nAlts, 1:nLons, 1:nLats, iDir, iBlock) + &
+        Dt*IonDrag(:, :, :, iDir, iBlock) + GWAccel(:, :, :, iDir, iBlock)
       ! Viscosity is defined 0 - nAlts + 1
-      Velocity(1:nLons, 1:nLats, 0:nAlts + 1, iDir, iBlock) = &
-        Velocity(1:nLons, 1:nLats, 0:nAlts + 1, iDir, iBlock) + &
-        Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir)
+      Velocity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) = &
+        Velocity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) + &
+        Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock)
     enddo
 
      !! To turn off NeutralFriction, turn UseNeutralFriction=.false. in UAM.in
     do iSpecies = 1, nSpecies
       ! Ion drag + neutral friction are defined 1 - nAlts:
-      VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) = &
-        VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock) + &
-        Dt*(VerticalIonDrag(:, :, :, iSpecies))
+      VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+        VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+        Dt*(VerticalIonDrag(:, :, :, iSpecies, iBlock))
       ! Viscosity is defined 0 - nAlts + 1
-      VerticalVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock) = &
-        VerticalVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock) + &
-        VerticalViscosityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies)
+      VerticalVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+        VerticalVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+        VerticalViscosityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)
     enddo
 
     !-------------------------------------------------------------------------
@@ -124,38 +142,38 @@ subroutine add_sources
         IDensityS(:, :, :, iIon, iBlock)
     enddo
 
-    Rho(1:nLons, 1:nLats, 1:nAlts, iBlock) = 0.0
-    NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock) = 0.0
-    Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) = 0.0
+    Rho(1:nAlts, 1:nLons, 1:nLats, iBlock) = 0.0
+    NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock) = 0.0
+    Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) = 0.0
 
     do iSpecies = 1, nSpecies
-      Rho(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-        Rho(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
+      Rho(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+        Rho(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
         Mass(iSpecies)* &
-        NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)
-      NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock) = &
-        NDensity(1:nLons, 1:nLats, 1:nAlts, iBlock) + &
-        NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)
+        NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)
+      NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock) = &
+        NDensity(1:nAlts, 1:nLons, 1:nLats, iBlock) + &
+        NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)
     enddo
 
     ! Have to do this separately, since depends on Rho
     do iSpecies = 1, nSpecies
-      Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) = &
-        Velocity(1:nLons, 1:nLats, 1:nAlts, iUp_, iBlock) + &
-        VerticalVelocity(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)* &
+      Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) = &
+        Velocity(1:nAlts, 1:nLons, 1:nLats, iUp_, iBlock) + &
+        VerticalVelocity(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)* &
         Mass(iSpecies)* &
-        NDensityS(1:nLons, 1:nLats, 1:nAlts, iSpecies, iBlock)/ &
-        Rho(1:nLons, 1:nLats, 1:nAlts, iBlock)
+        NDensityS(1:nAlts, 1:nLons, 1:nLats, iSpecies, iBlock)/ &
+        Rho(1:nAlts, 1:nLons, 1:nLats, iBlock)
     enddo
 
   enddo
+
+  call correct_min_ion_density
 
   if (DoCheckForNans) then
     call check_for_nans_ions("After Sources")
     call check_for_nans_neutrals("After Sources")
     call check_for_nans_temps("After Sources")
   endif
-
-  call correct_min_ion_density
 
 end subroutine add_sources

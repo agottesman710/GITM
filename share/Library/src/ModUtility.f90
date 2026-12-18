@@ -75,6 +75,7 @@ contains
 
     write(*, *) "CON_stop cannot be called in GITM stand-alone mode"
     write(*, *) "Use stop_gitm"
+    write(*, *) "CON_stop message: ", trim(StringError)
 
     call MPI_Abort(MPI_COMM_WORLD, nError, iError)
     stop

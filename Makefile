@@ -3,8 +3,12 @@ default : GITM
 
 include Makefile.def
 
-ABDIR = ${UADIR}/srcSphereAB
+BATLDIR = ${UADIR}/srcUABATL
+TIMINGDIR = ${UADIR}/util/TIMING/srcEmpty
+# The high-latitude (IE) models: ext/Electrodynamics stand-alone (EIEDIR),
+# the SWMF IE coupling layer srcCoupleIE in the SWMF (COUPLEIEDIR)
 EIEDIR = ${IEDIR}
+COUPLEIEDIR = ${UADIR}/srcCoupleIE
 EUADIR = ${EMPIRICALUADIR}
 IODIR = ${DATAREADINDICESDIR}
 MAINDIR = ${UADIR}/src
@@ -21,8 +25,10 @@ src/ModSize.f90:
 
 INSTALLFILES =  src/Makefile.DEPEND \
 		src/Makefile.RULES  \
-		${ABDIR}/Makefile.DEPEND \
-		srcInterface/Makefile.DEPEND
+		${BATLDIR}/Makefile.DEPEND \
+		srcInterface/Makefile.DEPEND \
+		srcGlow/Makefile.DEPEND \
+		${COUPLEIEDIR}/Makefile.DEPEND
 
 install: src/ModSize.f90
 	touch ${INSTALLFILES}
@@ -41,8 +47,12 @@ VERSION:
 	@echo
 
 GITM:
+	@# A src/ModSize.f90 from before the block size moved to
+	@# srcUABATL/BATL_size.f90 is converted by Config.pl (keeping its sizes)
+	@grep -qi "use UABATL_size" src/ModSize.f90 2>/dev/null || ./Config.pl
 	@cd ${SHAREDIR}; echo "Entering ${SHAREDIR}"; make --no-print-directory LIB
-	@cd $(ABDIR); echo "Entering ${ABDIR}" ; make --no-print-directory LIB
+	@cd $(BATLDIR); echo "Entering ${BATLDIR}" ; make --no-print-directory LIB
+	@cd $(TIMINGDIR); echo "Entering ${TIMINGDIR}" ; make --no-print-directory LIB
 	@cd $(EIEDIR)/src; echo "Entering ${EIEDIR}/src"; make --no-print-directory SHARELIB
 	@cd ${EUADIR}; echo "Entering ${EUADIR}"; make --no-print-directory LIB
 	@cd $(IODIR); echo "Entering ${IODIR}"; make --no-print-directory LIB
@@ -52,7 +62,8 @@ GITM:
 
 SAMI:
 	@cd ${SHAREDIR}; make LIB MEM=-mcmodel=large
-	@cd $(ABDIR);    make LIB MEM=-mcmodel=large
+	@cd $(BATLDIR);  make LIB MEM=-mcmodel=large
+	@cd $(TIMINGDIR); make LIB MEM=-mcmodel=large
 	@cd $(EIEDIR);   make LIB MEM=-mcmodel=large
 	@cd ${EUADIR};   make LIB MEM=-mcmodel=large
 	@cd $(IODIR);    make LIB MEM=-mcmodel=large
@@ -65,11 +76,17 @@ POST:
 
 GITM = ${DIR}/UA/GITM
 
+# The UA component library in the SWMF: BATL (libUABATL.a in the SWMF lib
+# directory), Glow, the IE coupling layer (module ModIEGITM), GITM, and the
+# wrapper. The SWMF provides the timing, share and util libraries.
 LIB:
-	cd $(ABDIR)     ; make                                         LIB
-	cd $(GLDIR)     ; make LIBPREV=${LIBDIR}/libSphere.a   LIBADD
-	cd $(MAINDIR)   ; make LIBPREV=${GITM}/${GLDIR}/libUPTOGL.a   LIB
-	cd srcInterface ; make LIBPREV=${GITM}/${MAINDIR}/libUA.a     LIB
+	make --no-print-directory VERSION
+	cd $(BATLDIR)     ; make LIB
+	cd $(GLDIR)       ; make LIBPREV=${LIBDIR}/libUABATL.a LIBADD
+	cd $(COUPLEIEDIR) ; make LIBPREV=${GLDIR}/libUPTOGL.a LIB
+	cd $(MAINDIR)     ; make LIBPREV=${COUPLEIEDIR}/libUAIE.a \
+		EIEDIR=${COUPLEIEDIR} IEGITM_OBJ= LIB
+	cd srcInterface   ; make LIB
 
 nompirun:
 	make GITM
@@ -77,10 +94,11 @@ nompirun:
 
 clean:
 	@touch ${INSTALLFILES}
-	cd $(ABDIR); make --no-print-directory clean
+	cd $(BATLDIR); make --no-print-directory clean
 	cd $(MAINDIR); make --no-print-directory clean
 	cd $(GLDIR); make --no-print-directory clean
 	cd srcInterface; make --no-print-directory clean
+	cd $(COUPLEIEDIR); make --no-print-directory clean
 	if [ -d share ]; then cd share; make --no-print-directory cleanall; fi;
 	if [ -d util ]; then cd util; make --no-print-directory cleanall; fi;
 	if [ -d srcSAMI ]; then cd srcSAMI; make --no-print-directory clean; fi;
@@ -94,7 +112,8 @@ distclean:
 
 allclean:
 	@touch ${INSTALLFILES}
-	@cd $(ABDIR); make clean
+	@cd $(BATLDIR); make distclean
+	@cd $(COUPLEIEDIR); make distclean
 	@cd $(MAINDIR); make distclean
 	@cd srcInterface; make distclean
 	rm -f *~ srcData/UAM.in
@@ -279,5 +298,5 @@ dist:
 	make distclean
 	tar cvzf gitm_`date "+%y%m%d"`.tgz Makefile* Config.pl get_info.pl \
 	    share util src srcData srcDoc srcGlow srcIDL srcInterface \
-	    srcPython srcMake srcSphereAB srcUser Copyright
+	    srcPython srcMake srcUABATL srcCoupleIE srcUser Copyright
 

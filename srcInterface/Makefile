@@ -1,4 +1,4 @@
-#  Copyright (C) 2002 Regents of the University of Michigan, portions used with permission 
+#  Copyright (C) 2002 Regents of the University of Michigan, portions used with permission
 #  For more information, see http://csem.engin.umich.edu/tools/swmf
 
 SHELL =/bin/sh
@@ -14,7 +14,8 @@ OBJECTS = \
 	UA_wrapper.o\
 	UA_extras.o
 
-SEARCH_EXTRA = -I${COUPLERDIR} -I${LIBRARYDIR} -I../src -I../srcSphereAB
+SEARCH_EXTRA = -I${COUPLERDIR} -I${LIBRARYDIR} -I../src -I../srcUABATL \
+	-I../srcCoupleIE
 
 DEPEND:
 	@perl ${SCRIPTDIR}/depend.pl ${SEARCH} ${OBJECTS}
@@ -30,11 +31,13 @@ LIB:	DEPEND
 	@echo ${MY_LIB} has been brought up to date.
 	@echo
 
-GITM_LIB = ../src/libGITM.a 
+GITM_LIB = ../src/libGITM.a
 
 ${MY_LIB}: ${GITM_LIB} ${OBJECTS}
 	cp -f ${GITM_LIB} ${MY_LIB}
 	${AR} ${MY_LIB} ${OBJECTS}
+
+clean: cleanfiles
 
 distclean: clean
 	rm -f Makefile.DEPEND

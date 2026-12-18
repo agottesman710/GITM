@@ -55,6 +55,12 @@ ${MY_LIB}: ${MF} ${MODULES} ${OBJECTS}
 GLOW: DEPEND
 	 @make ${EXE}
 
-glow: 	${OBJECTS} ${MODULES} 
+glow: 	${OBJECTS} ${MODULES}
 	${COMPILE.f77} ${Cflag3} -o ${EXE} main.o ${OBJECTS} ${MODULES}
+
+# The SWMF Makefile.conf has the rule cleanfiles and no clean, the stand-alone
+# one has clean and no cleanfiles: the empty rule below works with both.
+clean: cleanfiles
+
+cleanfiles:
 

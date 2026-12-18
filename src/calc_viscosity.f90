@@ -19,23 +19,23 @@ subroutine calc_viscosity(iBlock)
   ! Sub-timestep used in the multi-step conduction
   real :: DtCSLocal
 
-  real :: TmpVel(nLons, nLats, -1:nAlts + 2)
-  real :: TmpDiff(nLons, nLats, 0:nAlts + 1)
-  real :: TmpMulFac(nLons, nLats, 0:nAlts + 1)
-  real :: Rho110(nLons, nLats, 0:nAlts + 1)
-  real :: CondResult(nLons, nLats, 0:nAlts + 1)
+  real :: TmpVel(-1:nAlts + 2, nLons, nLats)
+  real :: TmpDiff(0:nAlts + 1, nLons, nLats)
+  real :: TmpMulFac(0:nAlts + 1, nLons, nLats)
+  real :: Rho110(0:nAlts + 1, nLons, nLats)
+  real :: CondResult(0:nAlts + 1, nLons, nLats)
 
   ! Bulk Viscosity Variables
-  real :: VelocityStage0(1:nLons, 1:nLats, -1:nAlts + 2)
-  real :: VelocityStage1(1:nLons, 1:nLats, -1:nAlts + 2, 1:3)
-  real :: VelocityH(1:nLons, 1:nLats, -1:nAlts + 2, 1:3)
-  real :: VelocityF(1:nLons, 1:nLats, -1:nAlts + 2, 1:3)
+  real :: VelocityStage0(-1:nAlts + 2, 1:nLons, 1:nLats)
+  real :: VelocityStage1(-1:nAlts + 2, 1:nLons, 1:nLats, 1:3)
+  real :: VelocityH(-1:nAlts + 2, 1:nLons, 1:nLats, 1:3)
+  real :: VelocityF(-1:nAlts + 2, 1:nLons, 1:nLats, 1:3)
 
   ! Vertical Viscosity Variables
-  real :: VerticalVelocityStage0(1:nLons, 1:nLats, -1:nAlts + 2, 1:nSpecies)
-  real :: VerticalVelocityStage1(1:nLons, 1:nLats, -1:nAlts + 2, 1:nSpecies)
-  real :: VerticalVelocityH(1:nLons, 1:nLats, -1:nAlts + 2, 1:nSpecies)
-  real :: VerticalVelocityF(1:nLons, 1:nLats, -1:nAlts + 2, 1:nSpecies)
+  real :: VerticalVelocityStage0(-1:nAlts + 2, 1:nLons, 1:nLats, 1:nSpecies)
+  real :: VerticalVelocityStage1(-1:nAlts + 2, 1:nLons, 1:nLats, 1:nSpecies)
+  real :: VerticalVelocityH(-1:nAlts + 2, 1:nLons, 1:nLats, 1:nSpecies)
+  real :: VerticalVelocityF(-1:nAlts + 2, 1:nLons, 1:nLats, 1:nSpecies)
 
   if (iDebugLevel > 4) write(*, *) "=====> Calc Viscosity", iproc
   if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
@@ -53,7 +53,7 @@ subroutine calc_viscosity(iBlock)
   ! We assume that these winds (North, East)
   ! have a zero gradient at the top, so NeuBCS = .true.
 
-  Rho110 = Rho(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+  Rho110 = Rho(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
   NeuBCS = .true.
   do iDir = iEast_, iNorth_
@@ -62,58 +62,58 @@ subroutine calc_viscosity(iBlock)
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
 
     DtCSLocal = Dt/2.0
-    VelocityStage0 = Velocity(1:nLons, 1:nLats, -1:nAlts + 2, iDir, iBlock)
-    TmpDiff = ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1) + &
-              Rho110*KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+    VelocityStage0 = Velocity(-1:nAlts + 2, 1:nLons, 1:nLats, iDir, iBlock)
+    TmpDiff = ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+              Rho110*KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
     call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
                             VelocityStage0, TmpDiff, Rho110, CondResult)
 
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) = CondResult
 
-    VelocityStage1(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = &
-      Velocity(1:nLons, 1:nLats, 0:nAlts + 1, iDir, iBlock) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir)
+    VelocityStage1(0:nAlts + 1, 1:nLons, 1:nLats, iDir) = &
+      Velocity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock)
 
     if (iDebugLevel > 4) write(*, *) "=====> Viscosity stage 2", iproc, iDir, 2
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
 
     DtCSLocal = Dt/2.0
-    TmpVel = VelocityStage1(1:nLons, 1:nLats, -1:nAlts + 2, iDir)
-    TmpDiff = ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1) + &
-              Rho110*KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+    TmpVel = VelocityStage1(-1:nAlts + 2, 1:nLons, 1:nLats, iDir)
+    TmpDiff = ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+              Rho110*KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
 
     call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
                             TmpVel, TmpDiff, Rho110, CondResult)
 
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) = CondResult
 
-    VelocityH(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = &
-      VelocityStage1(1:nLons, 1:nLats, 0:nAlts + 1, iDir) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir)
+    VelocityH(0:nAlts + 1, 1:nLons, 1:nLats, iDir) = &
+      VelocityStage1(0:nAlts + 1, 1:nLons, 1:nLats, iDir) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock)
 
     if (iDebugLevel > 4) write(*, *) "=====> Viscosity stage 3", iproc, iDir, 3
     if (UseBarriers) call MPI_BARRIER(iCommGITM, iErr)
 
     DtCSLocal = Dt
-    VelocityStage0 = Velocity(1:nLons, 1:nLats, -1:nAlts + 2, iDir, iBlock)
-    TmpDiff = ViscCoef(1:nLons, 1:nLats, 0:nAlts + 1) + &
-              Rho110*KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
+    VelocityStage0 = Velocity(-1:nAlts + 2, 1:nLons, 1:nLats, iDir, iBlock)
+    TmpDiff = ViscCoef(0:nAlts + 1, 1:nLons, 1:nLats, iBlock) + &
+              Rho110*KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
     call calc_conduction_1d(iBlock, DtCSLocal, NeuBCS, &
                             VelocityStage0, TmpDiff, Rho110, CondResult)
 
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) = CondResult
 
-    VelocityF(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = &
-      Velocity(1:nLons, 1:nLats, 0:nAlts + 1, iDir, iBlock) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir)
+    VelocityF(0:nAlts + 1, 1:nLons, 1:nLats, iDir) = &
+      Velocity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock)
 
     ! This is the final 2nd ORder Implicit Viscosity for
     ! the horizontal Bulk Winds
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iDir) = &
-      (2.0*VelocityH(1:nLons, 1:nLats, 0:nAlts + 1, iDir) - &
-       VelocityF(1:nLons, 1:nLats, 0:nAlts + 1, iDir)) - &
-      Velocity(1:nLons, 1:nLats, 0:nAlts + 1, iDir, iBlock)
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock) = &
+      (2.0*VelocityH(0:nAlts + 1, 1:nLons, 1:nLats, iDir) - &
+       VelocityF(0:nAlts + 1, 1:nLons, 1:nLats, iDir)) - &
+      Velocity(0:nAlts + 1, 1:nLons, 1:nLats, iDir, iBlock)
 
   enddo !iDir = iEast_, iNorth_
 
@@ -122,67 +122,67 @@ subroutine calc_viscosity(iBlock)
 
   ! JMB:  07/13/2017
   ! Add 2nd Order Viscosity for Each Species
-  Viscosity(:, :, :, iUp_) = 0.0
+  Viscosity(:, :, :, iUp_, iBlock) = 0.0
 
   do iSpecies = 1, nSpecies
 
     DtCSLocal = Dt/2.0
-    VelocityStage0 = VerticalVelocity(1:nLons, 1:nLats, -1:nAlts + 2, iSpecies, iBlock)
-    TmpDiff = (4.0/3.0)*ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) + &
-              Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)* &
-              KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
-    TmpMulFac = Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)
+    VelocityStage0 = VerticalVelocity(-1:nAlts + 2, 1:nLons, 1:nLats, iSpecies, iBlock)
+    TmpDiff = (4.0/3.0)*ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+              Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)* &
+              KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+    TmpMulFac = Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)
 
     call calc_conduction_1d(iBlock, DtCSLocal, VertVelNeuBCS(iSpecies), &
                             VelocityStage0, TmpDiff, TmpMulFac, CondResult)
 
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock) = CondResult
 
-    VerticalVelocityStage1(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) = &
-      VerticalVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_)
+    VerticalVelocityStage1(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies) = &
+      VerticalVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock)
 
     DtCSLocal = Dt/2.0
-    TmpVel = VerticalVelocityStage1(1:nLons, 1:nLats, -1:nAlts + 2, iSpecies)
-    TmpDiff = (4.0/3.0)*ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) + &
-              Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)* &
-              KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
-    TmpMulFac = Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)
+    TmpVel = VerticalVelocityStage1(-1:nAlts + 2, 1:nLons, 1:nLats, iSpecies)
+    TmpDiff = (4.0/3.0)*ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+              Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)* &
+              KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+    TmpMulFac = Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)
 
     call calc_conduction_1d(iBlock, DtCSLocal, VertVelNeuBCS(iSpecies), &
                             TmpVel, TmpDiff, TmpMulFac, CondResult)
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock) = CondResult
 
-    VerticalVelocityH(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) = &
-      VerticalVelocityStage1(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_)
+    VerticalVelocityH(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies) = &
+      VerticalVelocityStage1(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock)
 
     ! Full Time Step Update
     DtCSLocal = Dt
-    VelocityStage0 = VerticalVelocity(1:nLons, 1:nLats, -1:nAlts + 2, iSpecies, iBlock)
-    TmpDiff = (4.0/3.0)*ViscCoefS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) + &
-              Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)* &
-              KappaEddyDiffusion(1:nLons, 1:nLats, 0:nAlts + 1, iBlock)
-    TmpMulFac = Mass(iSpecies)*NDensityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)
+    VelocityStage0 = VerticalVelocity(-1:nAlts + 2, 1:nLons, 1:nLats, iSpecies, iBlock)
+    TmpDiff = (4.0/3.0)*ViscCoefS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+              Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)* &
+              KappaEddyDiffusion(0:nAlts + 1, 1:nLons, 1:nLats, iBlock)
+    TmpMulFac = Mass(iSpecies)*NDensityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)
     call calc_conduction_1d(iBlock, DtCSLocal, VertVelNeuBCS(iSpecies), &
                             VelocityStage0, TmpDiff, TmpMulFac, CondResult)
-    Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_) = CondResult
+    Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock) = CondResult
 
-    VerticalVelocityF(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) = &
-      VerticalVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock) + &
-      Viscosity(1:nLons, 1:nLats, 0:nAlts + 1, iUp_)
+    VerticalVelocityF(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies) = &
+      VerticalVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) + &
+      Viscosity(0:nAlts + 1, 1:nLons, 1:nLats, iUp_, iBlock)
 
      !! Simply update the Vertical Winds here (rather than in add_sources)
-    !VerticalVelocity(1:nLons,1:nLats, 0:nAlts+1, iSpecies, iBlock) = &
-    !     2.0*VerticalVelocityH(1:nLons,1:nLats, 0:nAlts+1, iSpecies) - &
-    !     VerticalVelocityF(1:nLons,1:nLats, 0:nAlts+1, iSpecies)
+    !VerticalVelocity(0:nAlts+1, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+    !     2.0*VerticalVelocityH(0:nAlts+1, 1:nLons, 1:nLats, iSpecies) - &
+    !     VerticalVelocityF(0:nAlts+1, 1:nLons, 1:nLats, iSpecies)
 
     ! This is the final 2nd ORder Implicit Viscosity for
     ! the horizontal Bulk Winds
-    VerticalViscosityS(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) = &
-      (2.0*VerticalVelocityH(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies) - &
-       VerticalVelocityF(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies)) - &
-      VerticalVelocity(1:nLons, 1:nLats, 0:nAlts + 1, iSpecies, iBlock)
+    VerticalViscosityS(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock) = &
+      (2.0*VerticalVelocityH(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies) - &
+       VerticalVelocityF(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies)) - &
+      VerticalVelocity(0:nAlts + 1, 1:nLons, 1:nLats, iSpecies, iBlock)
 
   enddo ! iSpecies
 

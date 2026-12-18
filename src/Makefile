@@ -1,8 +1,16 @@
-ABDIR   = ${UADIR}/srcSphereAB
+comma := ,
+
 IODIR   = ${DATAREADINDICESDIR}
 GLDIR   = ${UADIR}/srcGlow
 SAMIDIR = ${UADIR}/srcSAMI
-EIEDIR   = ${IEDIR}/lib
+
+# The high-latitude (IE) models. Stand-alone: ext/Electrodynamics (library
+# libIE.a and module ModIE), wrapped by ModIEGITM_ext.f90 into the module
+# ModIEGITM that GITM uses. In the SWMF (make LIB from ../Makefile) the
+# module ModIEGITM comes from ../srcCoupleIE instead: that call sets
+# EIEDIR=${UADIR}/srcCoupleIE and IEGITM_OBJ= (empty).
+EIEDIR     = ${IEDIR}/lib
+IEGITM_OBJ = ModIEGITM_ext.o
 
 include ../Makefile.conf
 include ../Makefile.def
@@ -10,8 +18,23 @@ include ../Makefile.def
 include Makefile.DEPEND
 include Makefile.RULES
 
-SEARCH_EXTRA =  -I${ABDIR} \
-	 	-I${IODIR} \
+# Auto-detect pnetcdf via pnetcdf-config on PATH. No effect if not installed.
+# Keep in sync with CON/Control/src/Makefile in the SWMF tree (if possible).
+# := so pnetcdf-config runs once at parse time, not on every expansion.
+# Hardcode -lpnetcdf rather than `pnetcdf-config --libs`: some installs
+# drop -lpnetcdf from  --libs.
+PNETCDF_INCDIR := $(shell pnetcdf-config --includedir 2>/dev/null)
+PNETCDF_LIBDIR := $(shell pnetcdf-config --libdir     2>/dev/null)
+PNETCDF_LINK   := $(if $(PNETCDF_LIBDIR),-L$(PNETCDF_LIBDIR) -lpnetcdf -Wl$(comma)-rpath$(comma)$(PNETCDF_LIBDIR),)
+PNETCDF_DEFS   := $(if $(PNETCDF_LIBDIR),-DHavePNetCDF,)
+# Lflag1 is GITM's link-flag accumulator; consumed by every ${LINK.f90} below.
+Lflag1         += $(PNETCDF_LINK)
+# INCL_EXTRA feeds into CFLAG -> Cflag{OPT} (compile-time include search path).
+INCL_EXTRA     += $(if $(PNETCDF_INCDIR),-I$(PNETCDF_INCDIR),)
+# CFLAG carries -DHavePNetCDF into all compilation units (harmless to non-NetCDF files).
+CFLAG          += $(PNETCDF_DEFS)
+
+SEARCH_EXTRA =  -I${IODIR} \
 		-I${EMPIRICALUADIR} \
 		-I${EIEDIR}
 
@@ -37,7 +60,10 @@ MODULES = \
 	ModSatellites.o\
 	ModSize.o\
 	ModSources.o\
-	ModSphereInterface.o\
+	ModGitmGeometry.o\
+	ModGitmHorizOps.o\
+	ModGitmBatl.o\
+	ModGitmAmr.o\
 	ModTides.o\
 	ModTime.o\
 	ModTimingGITM.o\
@@ -46,7 +72,13 @@ MODULES = \
 	ModHmeModel.o\
 	ModCO2Fomichev.o\
 	ModB107.o\
-	ModGITMVersion.o
+	ModGITMVersion.o\
+	ModOutputContainer.o\
+	ModOutputProducers.o\
+	ModOutputBackend.o\
+	ModOutputMPIIO.o\
+	ModOutputNetCDF.o\
+	${IEGITM_OBJ}
 
 
 OBJECTS = \
@@ -77,13 +109,11 @@ OBJECTS = \
 	calc_viscosity.o\
 	chapman.o\
 	check_for_nans.o\
-	divergence.o\
 	exchange_messages_sphere.o\
 	finalize.o\
 	get_glow.o\
 	get_location.o \
 	get_potential.o\
-	gradient.o\
 	initialize.o\
 	init_altitude.o\
 	init_b0.o\
@@ -151,8 +181,7 @@ GITM:	DEPEND
 
 ${EXE}:	${OBJECTS_EXE}
 	${LINK.f90} -o ${EXE} ${OBJECTS_EXE} \
-		-L${ABDIR} -lSphere \
-		-L${LIBDIR} -lEMPIRICALUA -lINDICES -lSHARE \
+		-L${LIBDIR} -lUABATL -lEMPIRICALUA -lINDICES -lSHARE -lTIMING \
 		-L${EIEDIR} -lIE \
 		-L${GLDIR} -lGLOW ${LBLAS} ${Lflag1}
 
@@ -162,9 +191,8 @@ SAMI:	DEPENDSAMI
 
 ${SAMIEXE}:	${OBJECTS_SAMI}
 		${LINK.f90} -o ${SAMIEXE} ${OBJECTS_SAMI} \
-		-L${ABDIR} -lSphere \
 		-L${IEDIR} -lIE \
-		-L${LIBDIR} -lEMPIRICALUA -lINDICES -lSHARE \
+		-L${LIBDIR} -lUABATL -lEMPIRICALUA -lINDICES -lSHARE -lTIMING \
 		-L${GLDIR} -lGLOW ${LBLAS} \
 		-L${SAMIDIR}/src -lSAMI3 \
 		${Lflag1}
@@ -201,3 +229,9 @@ distclean: clean
 		output.f90 \
 		planet.f90 \
 		set_vertical_bcs.f90
+
+# The SWMF Makefile.conf has the rule cleanfiles and no clean, the stand-alone
+# one has clean and no cleanfiles: the empty rule below works with both.
+clean: cleanfiles
+
+cleanfiles:

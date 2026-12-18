@@ -10,6 +10,7 @@ subroutine overwrite_ionosphere
   use ModInputs, only: DoOverwriteWithIRI
   use ModGITM, only: iProc
   use ModSizeGitm, only: nBlocks
+  use ModSizeGitm, only: Unused_B
 
   implicit none
 
@@ -22,6 +23,7 @@ subroutine overwrite_ionosphere
   else
     call report('Overwriting Ionosphere with SAMI-3!', 0)
     do iBlock = 1, nBlocks
+      if (Unused_B(iBlock)) cycle
       call ionosphere_overwrite_sami(iBlock)
     enddo
   endif
@@ -42,6 +44,7 @@ subroutine ionosphere_overwrite_sami(iBlock)
   use ModReadSami3d
   use ModGITM
   use ModTime, only: CurrentTime
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
 
@@ -82,9 +85,9 @@ subroutine ionosphere_overwrite_sami(iBlock)
     do iLon = -1, nLons + 2
       do iLat = -1, nLats + 2
         do iAlt = 1, nAlts
-          GitmLons(iPoint) = longitude(iLon, iBlock)
-          GitmLats(iPoint) = latitude(iLat, iBlock)
-          GitmAlts(iPoint) = Altitude_GB(iLon, iLat, iAlt, iBlock)
+          GitmLons(iPoint) = Longitude_GB(iLon, iLat, iBlock)
+          GitmLats(iPoint) = Latitude_GB(iLon, iLat, iBlock)
+          GitmAlts(iPoint) = Altitude_GB(iAlt, iLon, iLat, iBlock)
           iPoint = iPoint + 1
         enddo
       enddo
@@ -114,8 +117,8 @@ subroutine ionosphere_overwrite_sami(iBlock)
     do iLon = -1, nLons + 2
       do iLat = -1, nLats + 2
         do iAlt = 1, nAlts
-          GitmLons(iPoint) = LocalTime(iLon)*15.0
-          if (iAlt == 1 .and. iLat == 1) write(*, *) iLon, LocalTime(iLon), GitmLons(iPoint)
+          GitmLons(iPoint) = LocalTime(iLon, iLat, iBlock)*15.0
+          if (iAlt == 1 .and. iLat == 1) write(*, *) iLon, LocalTime(iLon, iLat, iBlock), GitmLons(iPoint)
           iPoint = iPoint + 1
         enddo
       enddo
@@ -136,17 +139,17 @@ subroutine ionosphere_overwrite_sami(iBlock)
     do iLat = -1, nLats + 2
       do iAlt = 1, nAlts
         !write(*,*) iLon,iLat,iAlt,iPoint
-        IDensityS(iLon, iLat, iAlt, iO_4SP_, iBlock) = SamiFileData(iPoint, iSami_Op_)*1e6
-        IDensityS(iLon, iLat, iAlt, iO2P_, iBlock) = SamiFileData(iPoint, iSami_O2p_)*1e6
-        IDensityS(iLon, iLat, iAlt, iNOP_, iBlock) = SamiFileData(iPoint, iSami_NOp_)*1e6
-        IDensityS(iLon, iLat, iAlt, iHP_, iBlock) = SamiFileData(iPoint, iSami_Hp_)*1e6
-        IDensityS(iLon, iLat, iAlt, iHeP_, iBlock) = SamiFileData(iPoint, iSami_Hep_)*1e6
+        IDensityS(iAlt, iLon, iLat, iO_4SP_, iBlock) = SamiFileData(iPoint, iSami_Op_)*1e6
+        IDensityS(iAlt, iLon, iLat, iO2P_, iBlock) = SamiFileData(iPoint, iSami_O2p_)*1e6
+        IDensityS(iAlt, iLon, iLat, iNOP_, iBlock) = SamiFileData(iPoint, iSami_NOp_)*1e6
+        IDensityS(iAlt, iLon, iLat, iHP_, iBlock) = SamiFileData(iPoint, iSami_Hp_)*1e6
+        IDensityS(iAlt, iLon, iLat, iHeP_, iBlock) = SamiFileData(iPoint, iSami_Hep_)*1e6
 
-        IDensityS(iLon, iLat, iAlt, ie_, iBlock) = &
-          sum(IDensityS(iLon, iLat, iAlt, 1:nIons - 1, iBlock))
+        IDensityS(iAlt, iLon, iLat, ie_, iBlock) = &
+          sum(IDensityS(iAlt, iLon, iLat, 1:nIons - 1, iBlock))
 
-        eTemperature(iLon, iLat, iAlt, iBlock) = SamiFileData(iPoint, iSami_Te_)
-        iTemperature(iLon, iLat, iAlt, iBlock) = SamiFileData(iPoint, iSami_Ti_)
+        eTemperature(iAlt, iLon, iLat, iBlock) = SamiFileData(iPoint, iSami_Te_)
+        iTemperature(iAlt, iLon, iLat, iBlock) = SamiFileData(iPoint, iSami_Ti_)
 
         iPoint = iPoint + 1
       enddo

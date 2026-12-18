@@ -49,24 +49,26 @@ subroutine calc_electron_temperature(iBlock)
   !Bougher[2017] FORMULATION FOR low SZA Dayside TE:
   !    Combo of Ergun ea (2015) tanh above 180 km and Linear Fit to Tn(130 km) below.
 
+  ! Loop order kept (lon outer): k130 is carried from column to column when a column
+  ! has no level below 130 km, so the column enumeration order matters.
   do iLon = 1, nLons
     do iLat = 1, nLats
       iMinIono = iAltMinIono(iLon, iLat, iBlock)
       do ialt = iminiono, nAlts
 
-        Alt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
+        Alt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
         if (Alt < 130.0) Then
-          eTemperature(iLon, iLat, iAlt, iBlock) = &
-            Temperature(iLon, iLat, iAlt, iBlock)*TempUnit(iLon, iLat, iAlt)
+          eTemperature(iAlt, iLon, iLat, iBlock) = &
+            Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)
           k130 = ialt
         endif
 
         if (Alt >= 130.0 .and. Alt <= 180.0) Then
-          TN130 = Temperature(iLon, iLat, k130, iBlock)*TempUnit(iLon, iLat, k130)
-          eTemperature(iLon, iLat, iAlt, iBlock) = TN130 + (TE180 - TN130)*(Alt - 130.)/50.
+          TN130 = Temperature(k130, iLon, iLat, iBlock)*TempUnit(k130, iLon, iLat, iBlock)
+          eTemperature(iAlt, iLon, iLat, iBlock) = TN130 + (TE180 - TN130)*(Alt - 130.)/50.
         endif
 
-        if (Alt > 180.0) eTemperature(iLon, iLat, iAlt, iBlock) = &
+        if (Alt > 180.0) eTemperature(iAlt, iLon, iLat, iBlock) = &
           0.5*(TH + TL) + 0.5*(TH - TL)*tanh((Alt - Z0)/H0)
 
       enddo
@@ -76,19 +78,19 @@ subroutine calc_electron_temperature(iBlock)
   !Ion Temperature
   !FOX[93] FORMULATION FOR DY TI FROM ROHRBAUGH ET. AL. [79]
 
-  do iLon = 1, nLons
-    do iLat = 1, nLats
+  do iLat = 1, nLats
+    do iLon = 1, nLons
       iMinIono = iAltMinIono(iLon, iLat, iBlock)
       do ialt = iminiono, nAlts
 
-        Alt = Altitude_GB(iLon, iLat, iAlt, iBlock)/1000.0
-        if (Alt < 180.0) iTemperature(iLon, iLat, iAlt, iBlock) = &
-          Temperature(iLon, iLat, iAlt, iBlock)*TempUnit(iLon, iLat, iAlt)
+        Alt = Altitude_GB(iAlt, iLon, iLat, iBlock)/1000.0
+        if (Alt < 180.0) iTemperature(iAlt, iLon, iLat, iBlock) = &
+          Temperature(iAlt, iLon, iLat, iBlock)*TempUnit(iAlt, iLon, iLat, iBlock)
 
-        if (Alt > 300.0) iTemperature(iLon, iLat, iAlt, iBlock) = &
-          eTemperature(iLon, iLat, iAlt, iBlock)
+        if (Alt > 300.0) iTemperature(iAlt, iLon, iLat, iBlock) = &
+          eTemperature(iAlt, iLon, iLat, iBlock)
 
-        if (Alt >= 180.0 .and. Alt <= 300.0) iTemperature(iLon, iLat, iAlt, iBlock) = &
+        if (Alt >= 180.0 .and. Alt <= 300.0) iTemperature(iAlt, iLon, iLat, iBlock) = &
           10.0**(2.243 + (Alt - 180.0)/95.0)
 
       enddo
@@ -97,9 +99,29 @@ subroutine calc_electron_temperature(iBlock)
 
 end subroutine calc_electron_temperature
 
-subroutine calc_electron_ion_sources(iBlock, eHeatingp, iHeatingp, eHeatingm, iHeatingm, iHeating, lame, lami)
+subroutine calc_electron_ion_temperature(iBlock)
 
-  ElectronHeating = 0.0
+  ! add_sources calls this name (develop renamed it for Earth); Mars uses
+  ! the empirical electron and ion temperatures of calc_electron_temperature
+
+  implicit none
+
+  integer, intent(in) :: iBlock
+  !--------------------------------------------------------------------------
+  call calc_electron_temperature(iBlock)
+
+end subroutine calc_electron_ion_temperature
+
+subroutine calc_electron_ion_sources(iBlock)
+
+  use ModSources, only: ElectronHeating
+
+  implicit none
+
+  integer, intent(in) :: iBlock
+  !--------------------------------------------------------------------------
+
+  ElectronHeating(:, :, :, iBlock) = 0.0
 
 end subroutine calc_electron_ion_sources
 

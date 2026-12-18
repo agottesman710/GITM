@@ -56,7 +56,7 @@ contains
     ChemicalHeatingSub = 0.0
     Emission = 0.0
 
-    rr = EuvDissRateS(iLon, iLat, iAlt, iH2_, iBlock)
+    rr = EuvDissRateS(iAlt, iLon, iLat, iH2_, iBlock)
 
     Reaction = rr* &
                Neutrals(iH2_)
@@ -66,7 +66,7 @@ contains
 
     ! Solar EUV
 
-    Reaction = EuvIonRateS(iLon, iLat, iAlt, iH2P_, iBlock)* &
+    Reaction = EuvIonRateS(iAlt, iLon, iLat, iH2P_, iBlock)* &
                Neutrals(iH2_)
 
     IonSources(iH2P_) = IonSources(iH2P_) + Reaction
