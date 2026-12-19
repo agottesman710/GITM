@@ -34,6 +34,7 @@ module ModGitmBatl
   public :: fix_cube_ghost      ! cubed sphere: ghost cells past panel edges
   public :: write_head_grid     ! GRID and BLOCKLIST sections of output headers
   public :: iblock_file_order   ! position of a block in a combined output file
+  public :: write_grid_summary  ! one line: blocks, blocks per level and rank
 
   ! The lowest ranked processor that has a used block. It writes the output
   ! headers, and it provides the values that all blocks share to the
@@ -235,7 +236,63 @@ contains
 
     call sync_block_info
 
+    call write_grid_summary('initial grid')
+
   end subroutine init_gitm_batl
+  !============================================================================
+  subroutine write_grid_summary(NameWhen, StringExtra)
+
+    ! Processor 0 writes one line, tagged "GITM AMR:" so it can be found in
+    ! the SWMF runlog: the number of blocks used, the blocks on each
+    ! refinement level and the fewest and most blocks on a processor.
+    ! StringExtra (gitm_amr: the largest criteria values) is appended.
+
+    use UABATL_lib, only: iTree_IA, Status_, Used_, Level_, nNode, &
+                          nNodeUsed, nLevelMax
+    use ModSizeGitm, only: nBlocks, Unused_B
+    use ModGITM, only: iCommGITM, iProc
+    use ModMpi
+
+    character(len=*), intent(in) :: NameWhen
+    character(len=*), optional, intent(in) :: StringExtra
+
+    integer :: iNode, iLevel, nBlockProc, nBlockMin, nBlockMax, iError
+    integer :: nBlockLevel_I(0:nLevelMax)
+    character(len=20) :: String
+    character(len=500) :: StringLine
+    !--------------------------------------------------------------------------
+    ! Fewest and most blocks on a processor
+    nBlockProc = count(.not. Unused_B(1:nBlocks))
+    call MPI_REDUCE(nBlockProc, nBlockMin, 1, MPI_INTEGER, MPI_MIN, 0, &
+                    iCommGITM, iError)
+    call MPI_REDUCE(nBlockProc, nBlockMax, 1, MPI_INTEGER, MPI_MAX, 0, &
+                    iCommGITM, iError)
+    if (iProc /= 0) RETURN
+
+    ! Blocks on each level (the tree is known on every processor)
+    nBlockLevel_I = 0
+    do iNode = 1, nNode
+      if (iTree_IA(Status_, iNode) /= Used_) cycle
+      iLevel = iTree_IA(Level_, iNode)
+      if (iLevel >= 0 .and. iLevel <= nLevelMax) &
+        nBlockLevel_I(iLevel) = nBlockLevel_I(iLevel) + 1
+    enddo
+
+    write(String, '(i7)') nNodeUsed
+    StringLine = 'GITM AMR: '//trim(NameWhen)//': blocks='// &
+      trim(adjustl(String))//' per level='
+    do iLevel = 0, nLevelMax
+      write(String, '(i7)') nBlockLevel_I(iLevel)
+      StringLine = trim(StringLine)//' '//adjustl(String)
+    enddo
+    write(String, '(i7)') nBlockMin
+    StringLine = trim(StringLine)//'; per proc min,max='//adjustl(String)
+    write(String, '(i7)') nBlockMax
+    StringLine = trim(StringLine)//','//adjustl(String)
+    if (present(StringExtra)) StringLine = trim(StringLine)//'; '//StringExtra
+    write(*, '(a)') trim(StringLine)
+
+  end subroutine write_grid_summary
   !============================================================================
   subroutine sync_block_info
 

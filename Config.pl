@@ -144,9 +144,10 @@ if($IsOldModSize and not ($NewGridSize and $NewGridSize ne $GridSize)){
 &set_batl_size unless -f $NameBatlSizeFile;
 &set_mod_size;
 
-# GITM's settings (block size), then the general ones (show_settings_ exits)
+# GITM's own settings (block size, planet) only: share/Scripts/Config.pl has
+# already shown the general ones for -show, and in the SWMF the SWMF's
+# Config.pl shows them once for all components before it calls -s here.
 &show_settings if $Show;
-&show_settings_ if $Show;
 
 print "Config.pl -g=$GridSize\n" if $ShowGridSize and not $Show;
 
@@ -364,7 +365,8 @@ sub print_help{
 
 -Earth      Configure GITM for Earth. This flag is case insensitive.
 
--s          Show current planet.
+-s          Show GITM's settings (block size, planet). -show also shows
+            the installation (compilers, flags).
 
 Additional examples for GITM/Config.pl:
 

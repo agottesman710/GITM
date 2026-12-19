@@ -137,6 +137,7 @@ rundir:
 	fi
 	cd ${RUNDIR}/UA; \
 			mkdir -p restartOUT data  DataIn; \
+			ln -s plots data; \
 			ln -s restartOUT restartIN; \
 			ln -s ${UADIR}/srcPython/post_process.py .; \
 			ln -s ${UADIR}/srcData/* DataIn; rm -f DataIn/CVS; \

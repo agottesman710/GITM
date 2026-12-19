@@ -235,15 +235,22 @@ contains
 
     use UABATL_lib, only: set_amr_criteria, regrid_batl, message_pass_cell, &
                           IsNewDecomposition, iAmrChange_B, AmrMoved_, &
-                          nNodeUsed, MaxBlock, MinI, MaxI, MinJ, MaxJ, MinK, MaxK
+                          MaxBlock, MinI, MaxI, MinJ, MaxJ, MinK, MaxK
     use ModGITM, only: iProc, Altitude_GB, AltitudeColumn_G
     use ModSizeGitm, only: nBlocks, Unused_B, iNewGrid
-    use ModGitmBatl, only: sync_block_info, fix_cube_ghost
+    use ModGitmBatl, only: sync_block_info, fix_cube_ghost, write_grid_summary
+    use ModTime, only: CurrentTime
+    use ModGITM, only: iCommGITM
+    use ModMpi
     use ModInputs, only: UseTopography, iDebugLevel, Is1D
     use ModGitmGeometry, only: set_block_geometry
 
     real, allocatable :: Crit_IB(:, :)
-    integer :: iBlock, iLon, iLat, nBlockChanged
+    integer :: iBlock, iLon, iLat, nBlockChanged, iCrit, iError
+    integer :: iTime_I(7)
+    real :: CritMax_I(max(1, nCritGitm))
+    character(len=20) :: NameWhen, String
+    character(len=300) :: StringCrit
     character(len=*), parameter :: NameSub = 'gitm_amr'
     !--------------------------------------------------------------------------
     call start_timing(NameSub)
@@ -273,6 +280,16 @@ contains
     ! Let BATL decide which blocks to refine and coarsen ('all': geometric
     ! and physics criteria), then adapt the tree, move the data and balance
     ! the load (equal weight per block)
+    ! Largest value of each GITM criterion (for the summary line)
+    CritMax_I = -huge(1.0)
+    do iBlock = 1, nBlocks
+      if (Unused_B(iBlock)) cycle
+      CritMax_I(1:nCritGitm) = max(CritMax_I(1:nCritGitm), &
+                                   Crit_IB(1:nCritGitm, iBlock))
+    enddo
+    if (nCritGitm > 0) call MPI_ALLREDUCE(MPI_IN_PLACE, CritMax_I, &
+      nCritGitm, MPI_REAL, MPI_MAX, iCommGITM, iError)
+
     call set_amr_criteria(nVarRegrid, Regrid_VGB, nCritGitm, &
                           Crit_IB(1:nCritGitm, :), TypeAmrIn='all')
     call regrid_batl(nVarRegrid, Regrid_VGB)
@@ -323,11 +340,26 @@ contains
       ! and point lists depend on the blocks)
       call tides_after_regrid
 
-      if (iProc == 0) write(*, *) NameSub, ': new grid, blocks used =', &
-        nNodeUsed
       if (iDebugLevel > 1) write(*, *) NameSub, ': iProc, nBlocks, changed=', &
         iProc, count(.not. Unused_B(1:nBlocks)), nBlockChanged
     endif
+
+    ! One summary line on every AMR step, also when nothing changed. The
+    ! criteria were computed on the grid before this step.
+    call time_real_to_int(CurrentTime, iTime_I)
+    write(NameWhen, '(i4.4,"-",i2.2,"-",i2.2," ",i2.2,":",i2.2,":",i2.2)') &
+      iTime_I(1:6)
+    if (IsNewDecomposition) then
+      StringCrit = 'changed; max criteria:'
+    else
+      StringCrit = 'unchanged; max criteria:'
+    endif
+    do iCrit = 1, nCritGitm
+      write(String, '(es10.3)') CritMax_I(iCrit)
+      StringCrit = trim(StringCrit)//' '//trim(NameCritGitm_I(iCrit))// &
+        '='//trim(adjustl(String))
+    enddo
+    call write_grid_summary(trim(NameWhen), trim(StringCrit))
 
     deallocate(Regrid_VGB, Crit_IB)
     call end_timing(NameSub)

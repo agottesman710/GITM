@@ -178,6 +178,32 @@ subroutine get_ie_values_for_ua(this, iVarToGetIn, valueOut)
 
   valueOut = 0.0
 
+  ! The IE variable, once (it used to be copied for every point)
+  select case (iVarToGetIn)
+  case ("pot")
+    current_var = this%havePotential
+  case ("def")
+    current_var = this%haveDiffuseEeFlux
+  case ("dae")
+    current_var = this%haveDiffuseEaveE
+  case ("mef")
+    current_var = this%haveMonoEeFlux
+  case ("mae")
+    current_var = this%haveMonoEaveE
+  case ("wef")
+    current_var = this%haveWaveEeFlux
+  case ("wae")
+    current_var = this%haveWaveEaveE
+  case ("ief")
+    current_var = this%haveDiffuseIeFlux
+  case ("iae")
+    current_var = this%haveDiffuseIaveE
+  case default
+    call CON_stop(NameSub//": "//iVarToGetIn// &
+                  "is not a valid variable to get")
+
+  end select
+
   do iMlt = 1, this%neednMlts; do iLat = 1, this%neednLats
 
       iM = this%IeUaInterpolationIndices(iMLT, iLat, 1)
@@ -187,48 +213,6 @@ subroutine get_ie_values_for_ua(this, iVarToGetIn, valueOut)
 
       if (iM < 0) cycle
 
-      ! I don't think this is necessary when coupling from IE
-      ! I hope I'm not wrong
-        !! We need to figure out which block we should use, since
-        !! the find indices could only be called once.  Ugh.
-        !! At this point, assume all files / blocks have the same grid
-      !if (allFiles(iB)%nTimesInMemory == 0) then
-      !    isNorth = allFiles(iB)%isNorth
-      !    ! We have nothing in memory for this file!
-      !    iB = 0
-      !    do iFile = 1, nFiles
-      !        if ((allFiles(iFile)%nTimesInMemory > 0) .and. &
-      !                (allFiles(iFile)%isNorth .eqv. isNorth)) &
-      !                iB = iFile
-      !    enddo
-      !endif
-
-      ! I don't know enough fortran to know if we can do this better
-      ! Please tell me we can do better, this *is* a cry for help
-      select case (iVarToGetIn)
-      case ("pot")
-        current_var = this%havePotential
-      case ("def")
-        current_var = this%haveDiffuseEeFlux
-      case ("dae")
-        current_var = this%haveDiffuseEaveE
-      case ("mef")
-        current_var = this%haveMonoEeFlux
-      case ("mae")
-        current_var = this%haveMonoEaveE
-      case ("wef")
-        current_var = this%haveWaveEeFlux
-      case ("wae")
-        current_var = this%haveWaveEaveE
-      case ("ief")
-        current_var = this%haveDiffuseIeFlux
-      case ("iae")
-        current_var = this%haveDiffuseIaveE
-      case default
-        call CON_stop(NameSub//": "//iVarToGetIn// &
-                      "is not a valid variable to get")
-
-      end select
       ValueOut(iMLT, iLat) = &
         (1.0 - dM)*(1.0 - dL)*current_var(iL, iM) + &
         (1.0 - dM)*(dL)*current_var(iL + 1, iM) + &
@@ -252,6 +236,18 @@ subroutine get_ie_spec_for_ua(this, iVarToGetIn, valueOut)
 
   valueOut = 0.0
 
+  ! The IE variable, once (it used to be copied for every point)
+  select case (iVarToGetIn)
+  case ("ele")
+    current_var = this%haveElecNflux
+  case ("hyd")
+    current_var = this%haveHydrNflux
+  case default
+    call CON_stop(NameSub//": "//iVarToGetIn// &
+                  "is not a valid variable to get")
+
+  end select
+
   do iMlt = 1, this%neednMlts; do iLat = 1, this%neednLats
 
       iM = this%IeUaInterpolationIndices(iMLT, iLat, 1)
@@ -261,16 +257,6 @@ subroutine get_ie_spec_for_ua(this, iVarToGetIn, valueOut)
 
       if (iM < 0) cycle
 
-      select case (iVarToGetIn)
-      case ("ele")
-        current_var = this%haveElecNflux
-      case ("hyd")
-        current_var = this%haveHydrNflux
-      case default
-        call CON_stop(NameSub//": "//iVarToGetIn// &
-                      "is not a valid variable to get")
-
-      end select
       do iBin = 1, this%needNEnergyBins
         ValueOut(iMLT, iLat, iBin) = &
           (1.0 - dM)*(1.0 - dL)*current_var(iL, iM, iBin) + &

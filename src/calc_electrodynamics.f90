@@ -354,6 +354,17 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
 
   q2 = Element_Charge*Element_Charge
 
+  ! Field-line trace weights of the default trace, once per grid
+  if (.not. UseNewTrace .and. iTraceGrid /= iNewGrid) then
+    call start_timing("calc_trace_weights")
+    do iBlock = 1, nBlocks
+      if (Unused_B(iBlock)) cycle
+      call calc_trace_weights(iBlock)
+    enddo
+    iTraceGrid = iNewGrid
+    call end_timing("calc_trace_weights")
+  endif
+
   do iBlock = 1, nBlocks
     if (Unused_B(iBlock)) cycle
     if (Debug) write(*, *) 'DBG: starting block ', iBlock, ' of ', nBlocks
@@ -642,154 +653,30 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
       DivJuFieldLine(:, :, iBlock) = tmp2d(:, :, 1)
 
     else
-
-      LengthFieldLine(:, :, iBlock) = 0.0
-
-      ! Each (iLon, iLat) field line is independent: lat outer, lon inner
+      ! The field-line integrals as weighted sums over altitude: the weights
+      ! of the trace (calc_trace_weights) are computed once per grid
       do iLat = -1, nLats + 2
         do iLon = -1, nLons + 2
-
-          GeoLat = Latitude_GB(iLon, iLat, iBlock)
-          GeoLon = Longitude_GB(iLon, iLat, iBlock)
-
-          if (GeoLat > pi/2.) then
-            GeoLat = pi - GeoLat
-            GeoLon = mod(GeoLon + pi, twopi)
-          endif
-
-          if (GeoLat < -pi/2.) then
-            GeoLat = -pi - GeoLat
-            GeoLon = mod(GeoLon + pi, twopi)
-          endif
-          GeoLon = mod(GeoLon, twopi)
-          if (GeoLon < 0.) GeoLon = GeoLon + twopi
-
-          GeoAlt = Altitude_GB(1, iLon, iLat, iBlock)
-          IsDone = .false.
-          len = 200.0
-          xAlt = 1.0
-          iAlt = 1
-
-          if (iDebugLevel > 9) write(*, *) "=========> Integrals iLon, iLat: ", iLon, iLat
-          if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
-
-          CALL get_magfield(GeoLat*180.0/pi, GeoLon*180.0/pi, GeoALT/1000.0, &
-                            XMAG, YMAG, ZMAG)
-          signz = sign(1.0, zmag)
-
-          do while (.not. IsDone)
-
-            sp_d1d1_d = &
-              xAlt*sigmap_d1d1_d(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*sigmap_d1d1_d(iAlt + 1, iLon, iLat)
-
-            sp_d2d2_d = &
-              xAlt*sigmap_d2d2_d(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*sigmap_d2d2_d(iAlt + 1, iLon, iLat)
-
-            sp_d1d2_d = &
-              xAlt*sigmap_d1d2_d(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*sigmap_d1d2_d(iAlt + 1, iLon, iLat)
-
-            sh = &
-              xAlt*sigmah(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*sigmah(iAlt + 1, iLon, iLat)
-
-            kdpm_s = &
-              xAlt*kmp(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*kmp(iAlt + 1, iLon, iLat)
-
-            kdlm_s = &
-              xAlt*kml(iAlt, iLon, iLat) + &
-              (1.0 - xAlt)*kml(iAlt + 1, iLon, iLat)
-
-            je1_s = &
-              xAlt*je1(iAlt, iLon, iLat, iBlock) + &
-              (1.0 - xAlt)*je1(iAlt + 1, iLon, iLat, iBlock)
-
-            je2_s = &
-              xAlt*je2(iAlt, iLon, iLat, iBlock) + &
-              (1.0 - xAlt)*je2(iAlt + 1, iLon, iLat, iBlock)
-
-            ped = &
-              xAlt*Sigma_Pedersen(iAlt, iLon, iLat, iBlock) + &
-              (1.0 - xAlt)*Sigma_Pedersen(iAlt + 1, iLon, iLat, iBlock)
-            hal = &
-              xAlt*Sigma_Hall(iAlt, iLon, iLat, iBlock) + &
-              (1.0 - xAlt)*Sigma_Hall(iAlt + 1, iLon, iLat, iBlock)
-            dju = &
-              xAlt*DivJu(iAlt, iLon, iLat, iBlock) + &
-              (1.0 - xAlt)*DivJu(iAlt + 1, iLon, iLat, iBlock)
-
-            SigmaPP(iLon, iLat, iBlock) = SigmaPP(iLon, iLat, iBlock) + len*sp_d1d1_d
-
-            if (SigmaPP(iLon, iLat, iBlock) > 1000.) write(*, *) "integrating :", &
-              iLon, iLat, iAlt, SigmaPP(iLon, iLat, iBlock), len, sp_d1d1_d, &
-              Sigma_Pedersen(iAlt, iLon, iLat, iBlock), &
-              b0_d1(iAlt, iLon, iLat, 1:3, iBlock), &
-              b0_cD(iAlt, iLon, iLat, iBlock), iBlock, iProc
-
-            SigmaLL(iLon, iLat, iBlock) = SigmaLL(iLon, iLat, iBlock) + len*sp_d2d2_d
-            SigmaHH(iLon, iLat, iBlock) = SigmaHH(iLon, iLat, iBlock) + len*sh
-
-            SigmaCC(iLon, iLat, iBlock) = SigmaCC(iLon, iLat, iBlock) + len*sp_d1d2_d
-
-            KDpm(iLon, iLat, iBlock) = KDpm(iLon, iLat, iBlock) + len*kdpm_s
-            KDlm(iLon, iLat, iBlock) = KDlm(iLon, iLat, iBlock) + len*kdlm_s
-
-            Kpm(iLon, iLat, iBlock) = Kpm(iLon, iLat, iBlock) + len*je1_s
-            Klm(iLon, iLat, iBlock) = Klm(iLon, iLat, iBlock) + len*je2_s
-
+          associate (W_I => TraceWeight_GB(:, iLon, iLat, iBlock))
+            SigmaPP(iLon, iLat, iBlock) = &
+              sum(W_I*sigmap_d1d1_d(1:nAlts, iLon, iLat))
+            SigmaLL(iLon, iLat, iBlock) = &
+              sum(W_I*sigmap_d2d2_d(1:nAlts, iLon, iLat))
+            SigmaHH(iLon, iLat, iBlock) = sum(W_I*sigmah(1:nAlts, iLon, iLat))
+            SigmaCC(iLon, iLat, iBlock) = &
+              sum(W_I*sigmap_d1d2_d(1:nAlts, iLon, iLat))
+            KDpm(iLon, iLat, iBlock) = sum(W_I*kmp(1:nAlts, iLon, iLat))
+            KDlm(iLon, iLat, iBlock) = sum(W_I*kml(1:nAlts, iLon, iLat))
+            Kpm(iLon, iLat, iBlock) = sum(W_I*je1(1:nAlts, iLon, iLat, iBlock))
+            Klm(iLon, iLat, iBlock) = sum(W_I*je2(1:nAlts, iLon, iLat, iBlock))
             PedersenFieldLine(iLon, iLat, iBlock) = &
-              PedersenFieldLine(iLon, iLat, iBlock) + len*ped
+              sum(W_I*Sigma_Pedersen(1:nAlts, iLon, iLat, iBlock))
             HallFieldLine(iLon, iLat, iBlock) = &
-              HallFieldLine(iLon, iLat, iBlock) + len*hal
+              sum(W_I*Sigma_Hall(1:nAlts, iLon, iLat, iBlock))
             DivJuFieldLine(iLon, iLat, iBlock) = &
-              DivJuFieldLine(iLon, iLat, iBlock) + len*dju
-
-            LengthFieldLine(iLon, iLat, iBlock) = &
-              LengthFieldLine(iLon, iLat, iBlock) + len
-
-            CALL get_magfield(GeoLat*180.0/pi, GeoLon*180.0/pi, GeoALT/1000.0, &
-                              XMAG, YMAG, ZMAG)
-
-            if (sign(1.0, zmag)*signz < 0) then
-              IsDone = .true.
-            else
-              bmag = sqrt(xmag*xmag + ymag*ymag + zmag*zmag)
-              GeoAlt = GeoAlt + abs(zmag)/bmag*len
-              if (GeoAlt > Altitude_GB(nAlts, iLon, iLat, iBlock)) then
-                IsDone = .true.
-              else
-                if (GeoAlt > Altitude_GB(iAlt + 1, iLon, iLat, iBlock)) &
-                  iAlt = iAlt + 1
-                xAlt = (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) - GeoAlt)/ &
-                       (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) &
-                        - Altitude_GB(iAlt, iLon, iLat, iBlock))
-                GeoLat = GeoLat + signz*xmag/bmag*len/(RBody + GeoAlt)
-                GeoLon = GeoLon + &
-                         signz*ymag/bmag*len/(RBody + GeoAlt)/cos(GeoLat)
-
-                if (GeoLat > pi/2.) then
-                  GeoLat = pi - GeoLat
-                  GeoLon = mod(GeoLon + pi, twopi)
-                endif
-
-                if (GeoLat < -pi/2.) then
-                  GeoLat = -pi - GeoLat
-                  GeoLon = mod(GeoLon + pi, twopi)
-                endif
-                GeoLon = mod(GeoLon, twopi)
-                if (GeoLon < 0.) GeoLon = GeoLon + twopi
-
-              endif
-            endif
-
-          enddo
-
-          if (iDebugLevel > 9) write(*, *) "=========> EndWhile "
-          if (UseBarriers) call MPI_BARRIER(iCommGITM, iError)
-
+              sum(W_I*DivJu(1:nAlts, iLon, iLat, iBlock))
+          end associate
+          LengthFieldLine(iLon, iLat, iBlock) = TraceLength_GB(iLon, iLat, iBlock)
         enddo
       enddo
 
@@ -1183,6 +1070,17 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
 
   enddo
 
+  ! The equator row of the hemispherically summed conductances: the fills
+  ! above set it from the unsummed neighbors (so Sigma_PP and Sigma_LL were
+  ! half of the summed values next to it, and Sigma_PL and Sigma_LP had the
+  ! southern sign and were clamped); set it from the summed neighbors.
+  do i = 1, nMagLons + 1
+    SigmaPPMC(i, iEquator) = 0.9*(SigmaPPMC(i, iEquator - 1) + SigmaPPMC(i, iEquator + 1))/2.0
+    SigmaLLMC(i, iEquator) = 0.85*(SigmaLLMC(i, iEquator - 1) + SigmaLLMC(i, iEquator + 1))/2.0
+    SigmaPLMC(i, iEquator) = (SigmaPLMC(i, iEquator - 1) + SigmaPLMC(i, iEquator + 1))/2.0
+    SigmaLPMC(i, iEquator) = (SigmaLPMC(i, iEquator - 1) + SigmaLPMC(i, iEquator + 1))/2.0
+  enddo
+
   where (SigmaPLMC < 0.001) SigmaPLMC = 0.001
   where (SigmaLPMC > -0.001) SigmaLPMC = -0.001
 
@@ -1202,16 +1100,20 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   iStart = iEquator - iEnd
   iEnd = iEquator + iEnd
 
+  ! Near the equator K_lambda is filled in (the field lines are short), and
+  ! it must reach 0 at the equator: in the folded (|lambda|) equation the
+  ! lambda part of the source integrates to -K_lambda(equator), so a nonzero
+  ! value there is a net current source along the equator, which offsets the
+  ! whole low-latitude potential (about -100 kV with DynamoHighLatBoundary
+  ! = 88). The old fill (0.92 per point) left 0.92**16 = 26% at the equator.
   do i = 1, nMagLons + 1
-
     do j = iStart + 1, iEquator - 1
-      KDlmMC(i, j) = 0.92*KDlmMC(i, j - 1)
+      KDlmMC(i, j) = KDlmMC(i, iStart)*real(iEquator - j)/real(iEquator - iStart)
     enddo
-    do j = iEnd - 1, iEquator + 1, -1
-      KDlmMC(i, j) = 0.92*KDlmMC(i, j + 1)
+    do j = iEquator + 1, iEnd - 1
+      KDlmMC(i, j) = KDlmMC(i, iEnd)*real(j - iEquator)/real(iEnd - iEquator)
     enddo
-    KDlmMC(i, iEquator) = 0.92*(KDlmMC(i, iEquator - 1) + KDlmMC(i, iEquator + 1))/2
-
+    KDlmMC(i, iEquator) = 0.0
   enddo
 
   ! KDpmMC
@@ -1977,6 +1879,112 @@ contains
   end subroutine interpolate_local
 
 end subroutine UA_calc_electrodynamics
+
+!==============================================================================
+
+subroutine calc_trace_weights(iBlock)
+
+  ! The weights of the default field-line trace of UA_calc_electrodynamics
+  ! (UseNewTrace = F) for the columns of block iBlock: see TraceWeight_GB in
+  ! ModElectrodynamics. This is the trace that UA_calc_electrodynamics did on
+  ! every call, step for step: from the bottom of each column it steps
+  ! len = 200 m along the magnetic field (get_magfield) until Bz changes sign
+  ! or the trace leaves the top of the column. Each step adds
+  ! len*(xAlt*f(iAlt) + (1 - xAlt)*f(iAlt + 1)) to the integral of f, so the
+  ! weights are len*xAlt at iAlt and len*(1 - xAlt) at iAlt + 1.
+
+  use ModGITM
+  use ModConstants
+  use ModElectrodynamics, only: TraceWeight_GB, TraceLength_GB
+  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
+
+  implicit none
+
+  integer, intent(in) :: iBlock
+
+  integer :: iLon, iLat, iAlt
+  real :: GeoLat, GeoLon, GeoAlt, xAlt, len, xmag, ymag, zmag, bmag, signz
+  logical :: IsDone
+  !----------------------------------------------------------------------------
+  TraceWeight_GB(:, :, :, iBlock) = 0.0
+  TraceLength_GB(:, :, iBlock) = 0.0
+
+  ! Each (iLon, iLat) field line is independent: lat outer, lon inner
+  do iLat = -1, nLats + 2
+    do iLon = -1, nLons + 2
+
+      GeoLat = Latitude_GB(iLon, iLat, iBlock)
+      GeoLon = Longitude_GB(iLon, iLat, iBlock)
+      if (GeoLat > pi/2.) then
+        GeoLat = pi - GeoLat
+        GeoLon = mod(GeoLon + pi, twopi)
+      endif
+      if (GeoLat < -pi/2.) then
+        GeoLat = -pi - GeoLat
+        GeoLon = mod(GeoLon + pi, twopi)
+      endif
+      GeoLon = mod(GeoLon, twopi)
+      if (GeoLon < 0.) GeoLon = GeoLon + twopi
+
+      GeoAlt = Altitude_GB(1, iLon, iLat, iBlock)
+      IsDone = .false.
+      len = 200.0
+      xAlt = 1.0
+      iAlt = 1
+
+      call get_magfield(GeoLat*180.0/pi, GeoLon*180.0/pi, GeoALT/1000.0, &
+                        xmag, ymag, zmag)
+      signz = sign(1.0, zmag)
+
+      do while (.not. IsDone)
+
+        TraceWeight_GB(iAlt, iLon, iLat, iBlock) = &
+          TraceWeight_GB(iAlt, iLon, iLat, iBlock) + len*xAlt
+        TraceWeight_GB(iAlt + 1, iLon, iLat, iBlock) = &
+          TraceWeight_GB(iAlt + 1, iLon, iLat, iBlock) + len*(1.0 - xAlt)
+        TraceLength_GB(iLon, iLat, iBlock) = &
+          TraceLength_GB(iLon, iLat, iBlock) + len
+
+        call get_magfield(GeoLat*180.0/pi, GeoLon*180.0/pi, GeoALT/1000.0, &
+                          xmag, ymag, zmag)
+
+        if (sign(1.0, zmag)*signz < 0) then
+          IsDone = .true.
+        else
+          bmag = sqrt(xmag*xmag + ymag*ymag + zmag*zmag)
+          GeoAlt = GeoAlt + abs(zmag)/bmag*len
+          if (GeoAlt > Altitude_GB(nAlts, iLon, iLat, iBlock)) then
+            IsDone = .true.
+          else
+            if (GeoAlt > Altitude_GB(iAlt + 1, iLon, iLat, iBlock)) &
+              iAlt = iAlt + 1
+            xAlt = (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) - GeoAlt)/ &
+                   (Altitude_GB(iAlt + 1, iLon, iLat, iBlock) &
+                    - Altitude_GB(iAlt, iLon, iLat, iBlock))
+            GeoLat = GeoLat + signz*xmag/bmag*len/(RBody + GeoAlt)
+            GeoLon = GeoLon + &
+                     signz*ymag/bmag*len/(RBody + GeoAlt)/cos(GeoLat)
+
+            if (GeoLat > pi/2.) then
+              GeoLat = pi - GeoLat
+              GeoLon = mod(GeoLon + pi, twopi)
+            endif
+
+            if (GeoLat < -pi/2.) then
+              GeoLat = -pi - GeoLat
+              GeoLon = mod(GeoLon + pi, twopi)
+            endif
+            GeoLon = mod(GeoLon, twopi)
+            if (GeoLon < 0.) GeoLon = GeoLon + twopi
+          endif
+        endif
+
+      enddo
+
+    enddo
+  enddo
+
+end subroutine calc_trace_weights
 
 !============================================================================
 subroutine matvec_gitm(x_I, y_I, n)

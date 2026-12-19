@@ -32,6 +32,17 @@ module ModElectrodynamics
   ! (-1:nAlts+2, -1:nLons+2, -1:nLats+2, nBlocksMax)
   real, allocatable, dimension(:, :, :, :) :: ed1, ed2, je1, je2
 
+  ! Field-line trace weights of the default trace (UseNewTrace = F): the
+  ! integral of f along the field line from the bottom of column (iLon, iLat)
+  ! is sum(TraceWeight_GB(:, iLon, iLat, iBlock)*f(1:nAlts, iLon, iLat)), and
+  ! its length is TraceLength_GB. The trace depends only on the grid and the
+  ! time independent magnetic field (get_magfield), so calc_trace_weights
+  ! runs again only when the grid changes (iTraceGrid /= iNewGrid).
+  ! (1:nAlts, -1:nLons+2, -1:nLats+2, nBlocksMax), (-1:nLons+2, -1:nLats+2,
+  ! nBlocksMax)
+  real, allocatable :: TraceWeight_GB(:, :, :, :), TraceLength_GB(:, :, :)
+  integer :: iTraceGrid = -1
+
   ! This is the field aligned integral in magnetic coordinates
   real, dimension(:, :), allocatable :: DivJuFieldLineMC
 
@@ -173,6 +184,12 @@ contains
     je1 = 0.0
     je2 = 0.0
 
+    allocate(TraceWeight_GB(1:nAlts, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    allocate(TraceLength_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
+    TraceWeight_GB = 0.0
+    TraceLength_GB = 0.0
+    iTraceGrid = -1
+
     allocate(HallConductance(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
     allocate(PedersenConductance(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
     HallConductance = 0.0
@@ -203,6 +220,8 @@ contains
     deallocate(SigmaPP, SigmaLL, SigmaHH, SigmaCC, SigmaPL, SigmaLP, &
                KDpm, KDlm, Kpm, Klm)
     deallocate(ed1, ed2, je1, je2)
+    deallocate(TraceWeight_GB, TraceLength_GB)
+    iTraceGrid = -1
     deallocate(HallConductance, PedersenConductance)
     deallocate(Sigma_0, Sigma_Pedersen, Sigma_Hall)
     deallocate(UxB, Ju, SigmaR)
