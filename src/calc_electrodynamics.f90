@@ -31,7 +31,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   use ModMPI
   use ModTime
   use ModMagTrace
-  use ModGitmBatl, only: LonFace_IB, LatFace_IB
+  use ModGitmBatl, only: LonFace_IB, LatFace_IB, sync_subsolar
   use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   use ModGitmHorizOps, only: UAM_Gradient_GC
@@ -308,6 +308,9 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     endif
 
   endif
+
+  ! Every processor solves the dynamo: they need the same magnetic local times
+  call sync_subsolar
 
   if (IsEarth) then
 

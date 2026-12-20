@@ -35,6 +35,7 @@ module ModGitmBatl
   public :: write_head_grid     ! GRID and BLOCKLIST sections of output headers
   public :: iblock_file_order   ! position of a block in a combined output file
   public :: write_grid_summary  ! one line: blocks, blocks per level and rank
+  public :: sync_subsolar       ! subsolar point of the processors with blocks
 
   ! The lowest ranked processor that has a used block. It writes the output
   ! headers, and it provides the values that all blocks share to the
@@ -327,6 +328,30 @@ contains
     enddo
 
   end subroutine sync_block_info
+  !============================================================================
+  subroutine sync_subsolar
+
+    ! Give every processor the subsolar point of the processors with blocks.
+    ! calc_physics(iBlock) updates SubsolarLatitude and SubsolarLongitude,
+    ! so a processor without blocks keeps the value of the last step it had
+    ! blocks (or of initialize). The collective users of the subsolar point
+    ! (the dynamo's magnetic local times, the IE grid node positions) would
+    ! then differ between processors, for example on a processor that gets
+    ! blocks at an AMR step before its next calc_physics. All processors with
+    ! blocks hold the same value, so they are not changed.
+
+    use ModGITM, only: iCommGITM, SubsolarLatitude, SubsolarLongitude
+    use ModMpi
+
+    real :: Subsolar_I(2)
+    integer :: iError
+    !--------------------------------------------------------------------------
+    Subsolar_I = [SubsolarLatitude, SubsolarLongitude]
+    call MPI_BCAST(Subsolar_I, 2, MPI_REAL, iProcFirst, iCommGITM, iError)
+    SubsolarLatitude = Subsolar_I(1)
+    SubsolarLongitude = Subsolar_I(2)
+
+  end subroutine sync_subsolar
   !============================================================================
   subroutine set_block_faces(iBlock)
 

@@ -238,7 +238,8 @@ contains
                           MaxBlock, MinI, MaxI, MinJ, MaxJ, MinK, MaxK
     use ModGITM, only: iProc, Altitude_GB, AltitudeColumn_G
     use ModSizeGitm, only: nBlocks, Unused_B, iNewGrid
-    use ModGitmBatl, only: sync_block_info, fix_cube_ghost, write_grid_summary
+    use ModGitmBatl, only: sync_block_info, fix_cube_ghost, write_grid_summary, &
+                           sync_subsolar
     use ModTime, only: CurrentTime
     use ModGITM, only: iCommGITM
     use ModMpi
@@ -289,6 +290,11 @@ contains
     enddo
     if (nCritGitm > 0) call MPI_ALLREDUCE(MPI_IN_PLACE, CritMax_I, &
       nCritGitm, MPI_REAL, MPI_MAX, iCommGITM, iError)
+
+    ! A processor that gets its first blocks now has an old subsolar point
+    ! (see sync_subsolar), and it may become iProcFirst: copy the current
+    ! one while iProcFirst is still a processor with blocks
+    call sync_subsolar
 
     call set_amr_criteria(nVarRegrid, Regrid_VGB, nCritGitm, &
                           Crit_IB(1:nCritGitm, :), TypeAmrIn='all')

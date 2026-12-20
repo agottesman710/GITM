@@ -272,7 +272,7 @@ contains
     use ModSizeGitm, only: nLons, nLats, nBlocks, Unused_B
     use ModElectrodynamics, only: PedersenConductance, HallConductance, &
                                   DivJuAlt
-    use ModGitmBatl, only: LonFace_IB, LatFace_IB
+    use ModGitmBatl, only: LonFace_IB, LatFace_IB, sync_subsolar
     use ModGitmGeometry, only: CoordJ_GB, CoordK_GB, lonlat_to_coord
     use ModConstants, only: pi
 
@@ -291,6 +291,10 @@ contains
     elseif (any(ColatIn_I /= Colat_I)) then
       call set_table(nColat, ColatIn_I, max(nPsi - 1, 1))
     endif
+
+    ! The node positions depend on the subsolar point: it must be the same
+    ! on every processor, or a node is taken by two blocks or by none
+    call sync_subsolar
 
     allocate(Count_II(nColat, nPsi))
     Buffer_IIV = 0.0
