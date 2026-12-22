@@ -80,7 +80,7 @@ subroutine user_perturbation
   use ModNumConst
   use ModKind, ONLY: Real8_
   use ModTime
-  use ModSources, only: UserHeatingRate, ED_N_Energies
+  use ModSources, only: UserHeatingRate
   use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   implicit none
@@ -498,12 +498,8 @@ end subroutine set_nVarsUser0d
 subroutine init_usr_output_registry()
 
   use ModOutputProducers, only: register_usr_var
-  use ModSources, only: ED_Energies, ED_N_Energies
 
   implicit none
-
-  integer :: n
-  character(len=60) :: varname
 
   ! ---- 3DUSR ----
   call register_usr_var(3, 'Joule Heating', 'K/s')

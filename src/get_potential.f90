@@ -210,9 +210,7 @@ subroutine get_potential(iBlock)
   if (index(cPlanet, "Earth") == 0) then
 
     potential = 0.0
-    ! Constant for every block (as before the transposition, when the array
-    ! had no block index): initialize.f90 calls get_potential(1) only, and the
-    ! t=0 output must see 0.0001 in all blocks.
+    ! All blocks at once: initialize.f90 calls get_potential(1) only
     ElectronEnergyFluxDiffuse(:, :, :) = 0.0001
     return
 
@@ -456,6 +454,8 @@ subroutine get_potential(iBlock)
     IonAverageEnergy(:, :, iBlock) = 10.0
 
     IsAuroraRefreshed_B(iBlock) = .true.
+    ! Largest value of each type of aurora: get_potential(0) stops the run if
+    ! a type is zero in all blocks
     AuroraMax_IB(:, iBlock) = 0.0
 
     ! The full precipitation spectrum (SWMF), used in aurora
@@ -466,7 +466,6 @@ subroutine get_potential(iBlock)
         eSpectralFlux(:, :, :, iBlock) = 0.
       where (iSpectralFlux(:, :, :, iBlock) < 0.) &
         iSpectralFlux(:, :, :, iBlock) = 0.
-      ! Checked over all blocks after the last block:
       AuroraMax_IB(5, iBlock) = maxval(eSpectralFlux(:, :, :, iBlock))
     endif
 
@@ -501,8 +500,6 @@ subroutine get_potential(iBlock)
         enddo
       endif
 
-      ! Check to see if there is any Diffuse aurora and stop if there is none:
-      ! (checked over all blocks after the last block, see below)
       AuroraMax_IB(1, iBlock) = maxval(ElectronEnergyFluxDiffuse(:, :, iBlock))
 
       ! Adjust the Average Energy of the Diffuse Aurora, if desired:
@@ -518,21 +515,18 @@ subroutine get_potential(iBlock)
     if (UseWaveAurora) then
       call IEModel_%get_electron_wave_aurora(ElectronEnergyFluxWave(:, :, iBlock), &
                                              ElectronAverageEnergyWave(:, :, iBlock))
-      ! Checked over all blocks after the last block:
       AuroraMax_IB(2, iBlock) = maxval(ElectronEnergyFluxWave(:, :, iBlock))
     endif
 
     if (UseMonoAurora) then
       call IEModel_%get_electron_mono_aurora(ElectronEnergyFluxMono(:, :, iBlock), &
                                              ElectronAverageEnergyMono(:, :, iBlock))
-      ! Checked over all blocks after the last block:
       AuroraMax_IB(3, iBlock) = maxval(ElectronEnergyFluxMono(:, :, iBlock))
     endif
 
     if (UseIonAurora) then
       call IEModel_%get_ion_diffuse_aurora(IonEnergyFlux(:, :, iBlock), &
                                            IonAverageEnergy(:, :, iBlock))
-      ! Checked over all blocks after the last block:
       AuroraMax_IB(4, iBlock) = maxval(IonEnergyFlux(:, :, iBlock))
     endif
 

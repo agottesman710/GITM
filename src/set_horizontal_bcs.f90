@@ -5,7 +5,7 @@ subroutine set_horizontal_bcs(iBlock)
 
   use ModSizeGitm
   use ModPlanet, only: nSpecies, nIons
-  use ModInputs, only: LatStart, LatEnd, LonStart, LonEnd, GitmBCsDir, UseGitmBCs
+  use ModInputs, only: GitmBCsDir, UseGitmBCs
   use ModReadGitm3d
   use ModGITM
   use ModGitmGeometry, only: Longitude_GB, Latitude_GB, is_domain_edge, &

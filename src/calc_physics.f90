@@ -131,9 +131,6 @@ subroutine calc_physics(iBlock)
   !
   ! Compute Magnetic Local Time
   !
-  ! Stage A: the former alt-outer loop is re-nested (alt innermost /
-  ! whole-column statements); every statement acts on one altitude at a
-  ! time, so the result is identical.
 
   if (IsEarth) then
     ! we have subsolar & magnetic pole location, apex only uses these for MLT

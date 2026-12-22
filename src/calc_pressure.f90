@@ -53,9 +53,6 @@ subroutine calc_pressure
   ! used when in an altitude coordinate system.  Cp is for a
   ! pressure based system.
 
-  ! Stage A: the former alt-outer slab loop is written as whole-block
-  ! array syntax (alt contiguous); the per-cell arithmetic and the order
-  ! of the species sum are unchanged.
   do iBlock = 1, nBlocks
     if (Unused_B(iBlock)) cycle
 

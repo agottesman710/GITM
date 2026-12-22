@@ -36,7 +36,7 @@ module ModRates
   integer, parameter  :: iRrK1_ = 1
   integer, parameter  :: nRrTempDep = 2
 
-  ! Stage A: (nAlts, nLons, nLats, nRrTempDep, nBlocksMax), see init_mod_rates
+  ! (nAlts, nLons, nLats, nRrTempDep, nBlocksMax), see init_mod_rates
   real, allocatable :: RrTempDep(:, :, :, :, :)
 
 !    Collision Frequencies
@@ -47,7 +47,7 @@ module ModRates
 
   integer, parameter  :: nCf = 3
 
-  ! Stage A: (nAlts, nLons, nLats, nCf, nBlocksMax), see init_mod_rates
+  ! (nAlts, nLons, nLats, nCf, nBlocksMax), see init_mod_rates
   real, allocatable :: Cf(:, :, :, :, :)
 
 contains

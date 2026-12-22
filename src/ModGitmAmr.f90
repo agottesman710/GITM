@@ -19,8 +19,8 @@ module ModGitmAmr
   !      quantities (EUV, potential, aurora) are refreshed on the next step,
   !      and the ghost cells are filled.
   !
-  ! Only the prognostic state is prolonged; everything derived is recomputed
-  ! (user decision). Refinement is horizontal only (iRatio = 1).
+  ! Only the prognostic state is prolonged; everything derived is recomputed.
+  ! Refinement is horizontal only (iRatio = 1).
   !
   ! Input (read through ModReadParam, BATSRUS syntax):
   !   #DOAMR       DoAmr, DnAmr, DtAmr, IsStrictAmr
@@ -96,7 +96,6 @@ contains
     character(len=*), intent(in) :: NameCommand
 
     integer :: nCrit
-    logical :: IsStrictAmr
     character(len=*), parameter :: NameSub = 'read_amr_param'
     !--------------------------------------------------------------------------
     call set_regrid_var_names
@@ -107,8 +106,7 @@ contains
       if (DoAmr) then
         call read_var('DnAmr', DnAmr)
         call read_var('DtAmr', DtAmr)
-        call read_var('IsStrictAmr', IsStrictAmr)
-        DoStrictAmr = IsStrictAmr
+        call read_var('IsStrictAmr', DoStrictAmr)
       endif
     case ("#AMRCRITERIA", "#AMRCRITERIALEVEL", "#AMRCRITERIARESOLUTION", &
           "#AMRCRITERIACELLSIZE")
@@ -153,7 +151,6 @@ contains
     use ModPlanet, only: nSpecies, nSpeciesTotal, nIons
 
     integer :: iVar, i
-    character(len=20) :: String
     !--------------------------------------------------------------------------
     if (nVarBase > 0) RETURN
 
@@ -193,16 +190,13 @@ contains
     NameVarRegrid_V(iVarIVelPar + 1) = 'viparn'
     NameVarRegrid_V(iVarIVelPar + 2) = 'viparu'
     do i = 1, nSpecies
-      write(String, '(a,i0)') 'vv', i
-      NameVarRegrid_V(iVarVertVel + i - 1) = String
+      write(NameVarRegrid_V(iVarVertVel + i - 1), '(a,i0)') 'vv', i
     enddo
     do i = 1, nSpeciesTotal
-      write(String, '(a,i0)') 'n', i
-      NameVarRegrid_V(iVarNDens + i - 1) = String
+      write(NameVarRegrid_V(iVarNDens + i - 1), '(a,i0)') 'n', i
     enddo
     do i = 1, nIons
-      write(String, '(a,i0)') 'i', i
-      NameVarRegrid_V(iVarIDens + i - 1) = String
+      write(NameVarRegrid_V(iVarIDens + i - 1), '(a,i0)') 'i', i
     enddo
     NameVarRegrid_V(iVarTempUnit) = 'tempunit'
     NameVarRegrid_V(iVarMeanMass) = 'meanmass'
@@ -236,12 +230,11 @@ contains
     use UABATL_lib, only: set_amr_criteria, regrid_batl, message_pass_cell, &
                           IsNewDecomposition, iAmrChange_B, AmrMoved_, &
                           MaxBlock, MinI, MaxI, MinJ, MaxJ, MinK, MaxK
-    use ModGITM, only: iProc, Altitude_GB, AltitudeColumn_G
+    use ModGITM, only: iProc, iCommGITM, Altitude_GB, AltitudeColumn_G
     use ModSizeGitm, only: nBlocks, Unused_B, iNewGrid
     use ModGitmBatl, only: sync_block_info, fix_cube_ghost, write_grid_summary, &
                            sync_subsolar
     use ModTime, only: CurrentTime
-    use ModGITM, only: iCommGITM
     use ModMpi
     use ModInputs, only: UseTopography, iDebugLevel, Is1D
     use ModGitmGeometry, only: set_block_geometry
@@ -262,31 +255,17 @@ contains
       ': AMR needs even nLons and nLats (Config.pl -g)')
     call set_regrid_var_names
 
-    ! GITM criteria of the current blocks
-    allocate(Crit_IB(max(1, nCritGitm), MaxBlock))
-    Crit_IB = 0.0
-    do iBlock = 1, nBlocks
-      if (Unused_B(iBlock)) cycle
-      call calc_block_criteria(iBlock, Crit_IB(:, iBlock))
-    enddo
-
-    ! Packed prognostic state of the current blocks
-    allocate(Regrid_VGB(nVarRegrid, MinI:MaxI, MinJ:MaxJ, MinK:MaxK, MaxBlock))
-    Regrid_VGB = 0.0
-    do iBlock = 1, nBlocks
-      if (Unused_B(iBlock)) cycle
-      call pack_block(iBlock)
-    enddo
-
-    ! Let BATL decide which blocks to refine and coarsen ('all': geometric
-    ! and physics criteria), then adapt the tree, move the data and balance
-    ! the load (equal weight per block)
-    ! Largest value of each GITM criterion (for the summary line)
+    ! GITM criteria (and their largest values, for the summary line) and the
+    ! packed prognostic state of the current blocks
+    allocate(Crit_IB(max(1, nCritGitm), MaxBlock), source=0.0)
+    allocate(Regrid_VGB(nVarRegrid, MinI:MaxI, MinJ:MaxJ, MinK:MaxK, &
+                        MaxBlock), source=0.0)
     CritMax_I = -huge(1.0)
     do iBlock = 1, nBlocks
       if (Unused_B(iBlock)) cycle
-      CritMax_I(1:nCritGitm) = max(CritMax_I(1:nCritGitm), &
-                                   Crit_IB(1:nCritGitm, iBlock))
+      call calc_block_criteria(iBlock, Crit_IB(:, iBlock))
+      CritMax_I = max(CritMax_I, Crit_IB(:, iBlock))
+      call pack_block(iBlock)
     enddo
     if (nCritGitm > 0) call MPI_ALLREDUCE(MPI_IN_PLACE, CritMax_I, &
       nCritGitm, MPI_REAL, MPI_MAX, iCommGITM, iError)
@@ -296,17 +275,16 @@ contains
     ! one while iProcFirst is still a processor with blocks
     call sync_subsolar
 
+    ! Let BATL decide which blocks to refine and coarsen ('all': geometric
+    ! and physics criteria), then adapt the tree, move the data and balance
+    ! the load (equal weight per block)
     call set_amr_criteria(nVarRegrid, Regrid_VGB, nCritGitm, &
                           Crit_IB(1:nCritGitm, :), TypeAmrIn='all')
     call regrid_batl(nVarRegrid, Regrid_VGB)
 
     if (IsNewDecomposition) then
 
-      ! Coarsening can leave processors without blocks; that is allowed
-      ! (topography, which needs a block on every processor, is not used
-      ! with AMR)
-
-      ! New block usage and coordinates
+      ! New block usage and coordinates (some processors may have no blocks)
       call sync_block_info
       iNewGrid = iNewGrid + 1
 
@@ -494,12 +472,10 @@ contains
     ! physical cells. Horizontal gradients use central differences with
     ! the ghost cells.
 
-    use ModGITM, only: Temperature, TempUnit, Rho, IDensityS, &
-                       EField, &
+    use ModGITM, only: Temperature, TempUnit, Rho, IDensityS, EField, &
                        ElectronEnergyFluxDiffuse, ElectronEnergyFluxWave, &
-                       ElectronEnergyFluxMono
+                       ElectronEnergyFluxMono, iEast_, iNorth_
     use ModPlanet, only: ie_
-    use ModGITM, only: iEast_, iNorth_
 
     integer, intent(in) :: iBlock
     real, intent(out) :: Crit_I(:)
@@ -535,11 +511,12 @@ contains
   contains
     !==========================================================================
     real function max_grad(Var_G)
-      use ModGitmGeometry, only: iDirJ_, iDirK_, CellLength_GDB
 
       ! Maximum over the physical cells of the horizontal gradient
-      ! magnitude, per km. dLonDist_GB and dLatDist_GB are half of the
-      ! distance between the neighbors on the two sides.
+      ! magnitude, per km. CellLength_GDB is half of the distance between
+      ! the neighbors on the two sides.
+
+      use ModGitmGeometry, only: iDirJ_, iDirK_, CellLength_GDB
 
       real, intent(in) :: Var_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
       integer :: iAlt, iLon, iLat

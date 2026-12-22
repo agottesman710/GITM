@@ -50,8 +50,6 @@ subroutine calc_chemistry(iBlock)
 
   nIters = 0
 
-  ! Stage A: re-nested lat/lon/alt (points are independent; DtMin/nIters are
-  ! order-independent reductions)
   do iLat = 1, nLats
     do iLon = 1, nLons
       do iAlt = 1, nAlts

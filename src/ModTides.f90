@@ -16,8 +16,8 @@ Module ModTides
 
   implicit none
 
-  ! Stage A layout: the "2" dimension is the two bottom ghost altitude cells
-  ! (iAlt = -1, 0 stored as 1, 2) and is now FIRST (alt-like):
+  ! The "2" dimension is the two bottom ghost altitude cells
+  ! (iAlt = -1, 0 stored as 1, 2) and comes first:
   !   Tides*(2, -1:nLons+2, -1:nLats+2, nBlocksMax)
   ! Allocated in init_mod_tides (called from init_grid).
 
@@ -88,7 +88,7 @@ Module ModTides
   real, allocatable :: lat_waccm(:)
   real, allocatable :: alt_waccm(:, :, :)
   real, allocatable :: pressure_waccm(:)
-  ! Allocated in tides.f90 (owned there); Stage A layout:
+  ! Allocated in tides.f90:
   ! (nAltsWaccm, -1:nLons+2, -1:nLats+2, nBlocksMax)
   real, allocatable :: Alt_waccm_GitmGrid(:, :, :, :)
 
@@ -113,22 +113,14 @@ contains
     rLon_Waccm = 0.0; iLon_Waccm = 0
     rLat_Waccm = 0.0; iLat_Waccm = 0
 
-    allocate(TidesNorth(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TidesEast(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TidesTemp(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TidesRhoRat(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TidesOmega(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TidesVertical(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(rAlt_Waccm(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(iAlt_waccm(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    TidesNorth = 0.0
-    TidesEast = 0.0
-    TidesTemp = 0.0
-    TidesRhoRat = 0.0
-    TidesOmega = 0.0
-    TidesVertical = 0.0
-    rAlt_Waccm = 0.0
-    iAlt_waccm = 0
+    allocate(TidesNorth(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TidesEast(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TidesTemp(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TidesRhoRat(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TidesOmega(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TidesVertical(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(rAlt_Waccm(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(iAlt_waccm(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0)
 
   end subroutine init_mod_tides
   !=========================================================================

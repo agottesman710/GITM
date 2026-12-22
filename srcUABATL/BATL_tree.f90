@@ -37,6 +37,7 @@ module UABATL_tree
   public:: show_tree        ! show info for debugging
   public:: find_neighbor_for_anynode
   public:: cube_node_panel  ! cubedsphere6: panel and cell offset of a node
+  public:: cube_panel       ! cubedsphere6: panel of a node
   public:: cube_neighbor    ! cubedsphere6: neighbors of any node
   public:: i_node_new       ! only used in test?
   public:: is_point_inside_node ! only used in test?
@@ -641,10 +642,8 @@ contains
        ! cubedsphere6 (GITM patch): a refinement forced across a panel edge
        ! is at the same level, so repeat the proper nesting pass until
        ! nothing changes
-       if(IsCubedSphere6 .and. .not.allocated(iStatusPrev_A)) &
-            allocate(iStatusPrev_A(MaxNode))
        LOOPCUBE: do iCubePass = 1, nNode
-       if(IsCubedSphere6) iStatusPrev_A(1:nNode) = iStatusNew_A(1:nNode)
+       if(IsCubedSphere6) iStatusPrev_A = iStatusNew_A(1:nNode)
 
        ! Check proper nesting. Go down level by level. No need to
        ! check base level. Changes in the requests will be applied
@@ -752,8 +751,7 @@ contains
                       ! Nothing to worry about
                       if(iLevelNew == jLevelNew) CYCLE
 
-                      MaxDiLevel = 2
-                      if(IsCrossPanel) MaxDiLevel = 1
+                      MaxDiLevel = merge(1, 2, IsCrossPanel)
 
                       ! Fix levels if difference is too much
                       if(iLevelNew >= jLevelNew + MaxDiLevel)then
@@ -810,7 +808,7 @@ contains
        end do LOOPLEVEL! levels
 
        if(.not.IsCubedSphere6) EXIT LOOPCUBE
-       if(all(iStatusPrev_A(1:nNode) == iStatusNew_A(1:nNode))) EXIT LOOPCUBE
+       if(all(iStatusPrev_A == iStatusNew_A(1:nNode))) EXIT LOOPCUBE
        end do LOOPCUBE
 
        ! For strict AMR (or if there is no refinement) don't check anything
@@ -906,7 +904,6 @@ contains
     end if
 
     if(.not.DoStrictAmr) deallocate(iStatusNew0_A)
-    if(allocated(iStatusPrev_A)) deallocate(iStatusPrev_A)
 
     nNodeUsedNow = nNodeUsed
 
@@ -1397,8 +1394,8 @@ contains
     ! dimension (altitude in GITM) is not periodic.
 
     integer, intent(in):: iNode
-    integer, intent(inout):: iNodeNei_III(0:3,0:3,0:3)
-    integer, intent(inout):: DiLevelNei_III(-1:1,-1:1,-1:1)
+    integer, intent(out):: iNodeNei_III(0:3,0:3,0:3)
+    integer, intent(out):: DiLevelNei_III(-1:1,-1:1,-1:1)
 
     integer:: iLevel, i, j, k, Di, Dj, Dk, jNode, iPanel, jPanel
     real:: Scale_D(MaxDim), x, y, z, yPanel, zPanel
@@ -1408,8 +1405,8 @@ contains
     Scale_D = 1.0/nRoot_D
     where(iRatio_D == 2) Scale_D = Scale_D/MaxCoord_I(iLevel)
 
-    ! Panel of the node; y below is normalized to the panel
-    iPanel = int((iTree_IA(Coord2_,iNode) - 0.5)*Scale_D(2)*nCubePanel) + 1
+    ! y below is normalized to the panel of the node
+    iPanel = cube_panel(iNode)
 
     iNodeNei_III(1:2,1:2,1:2) = iNode
     DiLevelNei_III(0,0,0)     = 0

@@ -11,7 +11,7 @@ subroutine calc_ion_v(iBlock)
   implicit none
 
   integer, intent(in) :: iBlock
-  integer :: iLon, iLat, iAlt, iIon, iSpecies
+  integer :: iLon, iLat, iIon, iSpecies
   integer :: imax, jmax, kmax, iError, iDir
   real    :: maxi, TanLat
 

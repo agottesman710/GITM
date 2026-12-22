@@ -559,8 +559,7 @@ contains
 
     real, dimension(-1:nLons + 2, -1:nLats + 2):: &
       Quantity
-    real, dimension(nLons, nLats)          :: &
-      GradEastQuantity, GradNorthQuantity, DiffQuantity
+    real, dimension(nLons, nLats)          :: DiffQuantity
     real, dimension(nLons, nLats)          :: &
       GradEastRho_C, GradNorthRho_C, &
       DiffJRho_C, DiffKRho_C

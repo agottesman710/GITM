@@ -32,7 +32,6 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   use ModTime
   use ModMagTrace
   use ModGitmBatl, only: LonFace_IB, LatFace_IB, sync_subsolar
-  use ModGitmGeometry, only: Longitude_GB, Latitude_GB
 
   use ModGitmHorizOps, only: UAM_Gradient_GC
   implicit none
@@ -45,14 +44,12 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
 
   integer :: iEquator, nLatsToSolve
 
-  real :: GeoLat, GeoLon, GeoAlt, xAlt, len, ped, hal
-  real :: sp_d1d1_d, sp_d2d2_d, sp_d1d2_d, sh
-  real :: xmag, ymag, zmag, bmag, signz, magpot, lShell
-  real :: mlatMC, mltMC, jul, shl, spl, length, kdpm_s, kdlm_s, je1_s, je2_s
+  real :: magpot, lShell
+  real :: mlatMC, mltMC, jul, shl, spl, length, kdpm_s, kdlm_s
   real :: kpm_s, klm_s, xstretch, ystretch
   real :: sinIm, spp, sll, shh, scc, sccline, sppline, sllline, shhline, be3
 
-  real :: q2, dju, dl, cD, ReferenceAlt, bE, bN, bU
+  real :: q2, dl, cD, ReferenceAlt, bE, bN, bU
 
   real :: magloctime_local(0:nLons + 1, 0:nLats + 1)
 
@@ -73,7 +70,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
   real :: residual, oldresidual, a, tmp, AvgDyn, LatBoundOffset
   real :: PeakPot, PotAtLat, LatBoundSouth, LatBoundNorth, LatBoundDelPerDT = 0.5
 
-  logical :: IsDone, IsFirstTime = .true., DoTestMe, Debug = .False.
+  logical :: IsFirstTime = .true., DoTestMe, Debug = .False.
 
   integer :: iLm, iLp, jLat, iI, MaxIteration, nIteration, iLonNoon
   integer :: nX
@@ -401,7 +398,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     PedersenConductance(:, :, iBlock) = 0.0
     HallConductance(:, :, iBlock) = 0.0
 
-    ! Column sums in the original iAlt = 1, nAlts order (alt innermost)
+    ! Column sums
     do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
         do iAlt = 1, nAlts
@@ -570,7 +567,7 @@ subroutine UA_calc_electrodynamics(UAi_nMLTs, UAi_nLats)
     enddo
 
     DivJuAlt(:, :, iBlock) = 0.0
-    ! Column sum in the original iAlt = 1, nAlts order (alt innermost)
+    ! Column sum
     do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
         do iAlt = 1, nAlts
@@ -1918,16 +1915,7 @@ subroutine calc_trace_weights(iBlock)
 
       GeoLat = Latitude_GB(iLon, iLat, iBlock)
       GeoLon = Longitude_GB(iLon, iLat, iBlock)
-      if (GeoLat > pi/2.) then
-        GeoLat = pi - GeoLat
-        GeoLon = mod(GeoLon + pi, twopi)
-      endif
-      if (GeoLat < -pi/2.) then
-        GeoLat = -pi - GeoLat
-        GeoLon = mod(GeoLon + pi, twopi)
-      endif
-      GeoLon = mod(GeoLon, twopi)
-      if (GeoLon < 0.) GeoLon = GeoLon + twopi
+      call fold_over_pole
 
       GeoAlt = Altitude_GB(1, iLon, iLat, iBlock)
       IsDone = .false.
@@ -1968,17 +1956,7 @@ subroutine calc_trace_weights(iBlock)
             GeoLon = GeoLon + &
                      signz*ymag/bmag*len/(RBody + GeoAlt)/cos(GeoLat)
 
-            if (GeoLat > pi/2.) then
-              GeoLat = pi - GeoLat
-              GeoLon = mod(GeoLon + pi, twopi)
-            endif
-
-            if (GeoLat < -pi/2.) then
-              GeoLat = -pi - GeoLat
-              GeoLon = mod(GeoLon + pi, twopi)
-            endif
-            GeoLon = mod(GeoLon, twopi)
-            if (GeoLon < 0.) GeoLon = GeoLon + twopi
+            call fold_over_pole
           endif
         endif
 
@@ -1987,6 +1965,24 @@ subroutine calc_trace_weights(iBlock)
     enddo
   enddo
 
+contains
+  !============================================================================
+  subroutine fold_over_pole
+    ! Bring GeoLat back to [-pi/2, pi/2] and GeoLon to [0, 2*pi)
+    !--------------------------------------------------------------------------
+    if (GeoLat > pi/2.) then
+      GeoLat = pi - GeoLat
+      GeoLon = mod(GeoLon + pi, twopi)
+    endif
+    if (GeoLat < -pi/2.) then
+      GeoLat = -pi - GeoLat
+      GeoLon = mod(GeoLon + pi, twopi)
+    endif
+    GeoLon = mod(GeoLon, twopi)
+    if (GeoLon < 0.) GeoLon = GeoLon + twopi
+
+  end subroutine fold_over_pole
+  !============================================================================
 end subroutine calc_trace_weights
 
 !============================================================================
@@ -2114,7 +2110,7 @@ subroutine UA_calc_electrodynamics_1d
     PedersenConductance(:, :, iBlock) = 0.0
     HallConductance(:, :, iBlock) = 0.0
 
-    ! Column sums in the original iAlt = 1, nAlts order (alt innermost)
+    ! Column sums
     do iLat = -1, nLats + 2
       do iLon = -1, nLons + 2
         do iAlt = 1, nAlts

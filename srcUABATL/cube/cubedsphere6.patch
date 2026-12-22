@@ -1,6 +1,6 @@
 --- a/srcUABATL/BATL_geometry.f90
 +++ b/srcUABATL/BATL_geometry.f90
-@@ -20,6 +20,12 @@
+@@ -20,6 +20,11 @@
    public:: gen_to_radius  ! convert generalized coordinate to radial coordinate
    public:: rot_to_cart    ! Rotate a vector/matrix from rotated to Cartesian
    public:: set_high_geometry
@@ -9,15 +9,13 @@
 +  public:: cube_panel_to_xyz  ! panel, panel angles -> unit vector
 +  public:: cube_edge_map_real ! panel-normalized point across an edge
 +  public:: cube_edge_map_int  ! cell index across an edge
-+  public:: cube_edge_map_side ! cell index past a given side
    interface rot_to_cart
       module procedure rot_to_cart_vector, rot_to_cart_matrix
    end interface
-@@ -88,6 +94,21 @@
- 
+@@ -89,6 +94,21 @@
    ! For cubed sphere need to know which of the 6 panels is used
    integer, public:: iCubedSphere = 1
-+
+ 
 +  ! Six-panel cubed sphere ('cubedsphere6'). The panels are side by side in
 +  ! the root box along the Lon_ (second) coordinate: Lon_ = (iPanel-1)*pi/2
 +  ! + Xi + pi/4 in [0, 3*pi], Lat_ = Eta in [-pi/4, pi/4], where (Xi, Eta)
@@ -32,10 +30,11 @@
 +  ! iEdgeNei_III(:,iSide,iPanel) = (neighbor panel, its side touching this
 +  ! edge, 1 if the along-edge direction is reversed, else 0)
 +  integer, public:: iEdgeNei_III(3,4,nCubePanel) = 0
- 
++
    !$acc declare create(TypeGeometryBatl, IsCartesianGrid, IsCartesian)
    !$acc declare create(IsRzGeometry, IsRotatedCartesian, GridRot_DD)
-@@ -155,6 +176,7 @@
+   !$acc declare create(IsSpherical, IsRLonLat, IsCylindrical)
+@@ -155,6 +175,7 @@
      IsCylindrical      = TypeGeometryBatl(1:3)  == 'cyl'
      IsRoundCube        = TypeGeometryBatl(1:5)  == 'round'
      IsCubedSphere      = TypeGeometryBatl(1:5)  == 'cubed'
@@ -43,7 +42,7 @@
  
      IsLogRadius   = index(TypeGeometryBatl,'lnr')  > 0
      IsGenRadius   = index(TypeGeometryBatl,'genr') > 0
-@@ -194,6 +216,8 @@
+@@ -194,6 +215,8 @@
         LogRgen_I = alog(RgenIn_I)
      end if
  
@@ -52,7 +51,7 @@
      call set_high_geometry(UseFDFaceFluxIn)
  
    end subroutine init_geometry
-@@ -219,12 +243,14 @@
+@@ -219,12 +242,14 @@
      !$acc routine seq
  
      use ModCoordTransform, ONLY: atan2_check, xyz_to_sph, xyz_to_rlonlat
@@ -68,11 +67,10 @@
  
      character(len=*), parameter:: NameSub = 'xyz_to_coord'
      !--------------------------------------------------------------------------
-@@ -284,6 +310,15 @@
- 
+@@ -285,6 +310,15 @@
         else
            CoordOut_D = 0.0
-+       end if
+        end if
 +    elseif(IsCubedSphere6)then
 +       CoordOut_D(1) = norm2(XyzIn_D)
 +       if(CoordOut_D(1) > 0)then
@@ -81,10 +79,11 @@
 +          CoordOut_D(3) = Eta
 +       else
 +          CoordOut_D(2:3) = 0.0
-        end if
++       end if
      elseif(IsCubedSphere)then
         CoordOut_D(1) = norm2(XyzIn_D)
-@@ -323,11 +358,13 @@
+        if(CoordOut_D(1) > 0)then
+@@ -323,11 +357,13 @@
      !$acc routine seq
  
      use ModCoordTransform, ONLY: sph_to_xyz, rlonlat_to_xyz
@@ -98,7 +97,7 @@
  
      character(len=*), parameter:: NameSub = 'coord_to_xyz'
      !--------------------------------------------------------------------------
-@@ -398,6 +435,14 @@
+@@ -398,6 +434,14 @@
         else
            XyzOut_D = 0.0
         end if
@@ -113,32 +112,30 @@
      elseif(IsCubedSphere)then
         if(Coord_D(1) > 0.0)then
            r = Coord_D(1)
-@@ -517,6 +562,249 @@
-        rot_to_cart_matrix = a_DD
+@@ -518,5 +562,178 @@
      end if
    end function rot_to_cart_matrix
-+  !============================================================================
-+  !============================================================================
+   !============================================================================
 +  ! Six-panel cubed sphere ('cubedsphere6'). GITM patch: see cube/README.md
 +  !============================================================================
 +  subroutine set_cube_panels
 +
-+    ! Panel frames, then the edge table from the geometry: for each side,
-+    ! push two points of the edge just past it and find where they land.
++    ! Panel frames, then the edge table from the frames: the outward normal
++    ! of a side points to the center of the neighbor panel.
 +
 +    use ModNumConst, ONLY: cHalfPi
 +
-+    integer:: iPanel, iSide, jPanel, jSide, iP
-+    real:: Xi, Eta, Along_I(2), AlongNei_I(2), XiNei, EtaNei, Xyz_D(3)
-+    real, parameter:: Out = 1e-6
-+    character(len=*), parameter:: NameSub = 'set_cube_panels'
++    integer:: iPanel, iSide, jPanel, jSide
++    real:: Lon
++    ! Outward normal of each side and the axis along it
++    real:: Normal_DII(3,4,nCubePanel), Along_DII(3,4,nCubePanel)
 +    !--------------------------------------------------------------------------
 +    ! Equatorial panels: centre at longitude (iPanel-1)*90 degrees,
 +    ! AxisXi east, AxisEta north
 +    do iPanel = 1, 4
-+       Xi = (iPanel - 1)*cHalfPi
-+       PanelFrame_DDI(:,1,iPanel) = [ cos(Xi), sin(Xi), 0.0 ]
-+       PanelFrame_DDI(:,2,iPanel) = [ -sin(Xi), cos(Xi), 0.0 ]
++       Lon = (iPanel - 1)*cHalfPi
++       PanelFrame_DDI(:,1,iPanel) = [ cos(Lon), sin(Lon), 0.0 ]
++       PanelFrame_DDI(:,2,iPanel) = [ -sin(Lon), cos(Lon), 0.0 ]
 +       PanelFrame_DDI(:,3,iPanel) = [ 0.0, 0.0, 1.0 ]
 +    end do
 +    ! North and south panels
@@ -149,55 +146,25 @@
 +    PanelFrame_DDI(:,2,6) = [ 0.0, 1.0, 0.0 ]
 +    PanelFrame_DDI(:,3,6) = [ 1.0, 0.0, 0.0 ]
 +
-+    do iPanel = 1, nCubePanel
-+       do iSide = 1, 4
-+          do iP = 1, 2
-+             ! Two points along the edge (a quarter and a half of the way)
-+             Along_I(iP) = (0.25*iP - 0.5)*cHalfPi
-+             select case(iSide)
-+             case(1)
-+                Xi = -0.5*cHalfPi - Out; Eta = Along_I(iP)
-+             case(2)
-+                Xi =  0.5*cHalfPi + Out; Eta = Along_I(iP)
-+             case(3)
-+                Xi = Along_I(iP); Eta = -0.5*cHalfPi - Out
-+             case(4)
-+                Xi = Along_I(iP); Eta =  0.5*cHalfPi + Out
-+             end select
-+             call cube_panel_to_xyz(iPanel, Xi, Eta, Xyz_D)
-+             call cube_xyz_to_panel(Xyz_D, jPanel, XiNei, EtaNei)
-+             if(jPanel == iPanel) call CON_stop(NameSub// &
-+                  ': point past the edge stayed on its panel')
-+             ! The neighbor side is the one whose coordinate is at +-pi/4
-+             if(abs(XiNei) > abs(EtaNei))then
-+                jSide = 1; if(XiNei > 0) jSide = 2
-+                AlongNei_I(iP) = EtaNei
-+             else
-+                jSide = 3; if(EtaNei > 0) jSide = 4
-+                AlongNei_I(iP) = XiNei
-+             end if
-+             if(iP == 2 .and. (jPanel /= iEdgeNei_III(1,iSide,iPanel) .or. &
-+                  jSide /= iEdgeNei_III(2,iSide,iPanel))) call CON_stop( &
-+                  NameSub//': inconsistent edge')
-+             iEdgeNei_III(1,iSide,iPanel) = jPanel
-+             iEdgeNei_III(2,iSide,iPanel) = jSide
-+          end do
-+          iEdgeNei_III(3,iSide,iPanel) = 0
-+          if(AlongNei_I(2) < AlongNei_I(1)) iEdgeNei_III(3,iSide,iPanel) = 1
-+       end do
-+    end do
++    Normal_DII(:,1,:) = -PanelFrame_DDI(:,2,:)
++    Normal_DII(:,2,:) =  PanelFrame_DDI(:,2,:)
++    Normal_DII(:,3,:) = -PanelFrame_DDI(:,3,:)
++    Normal_DII(:,4,:) =  PanelFrame_DDI(:,3,:)
++    Along_DII(:,1,:) = PanelFrame_DDI(:,3,:)
++    Along_DII(:,2,:) = PanelFrame_DDI(:,3,:)
++    Along_DII(:,3,:) = PanelFrame_DDI(:,2,:)
++    Along_DII(:,4,:) = PanelFrame_DDI(:,2,:)
 +
-+    ! The table must be symmetric
-+    do iPanel = 1, nCubePanel
-+       do iSide = 1, 4
-+          jPanel = iEdgeNei_III(1,iSide,iPanel)
-+          jSide  = iEdgeNei_III(2,iSide,iPanel)
-+          if(iEdgeNei_III(1,jSide,jPanel) /= iPanel .or. &
-+               iEdgeNei_III(2,jSide,jPanel) /= iSide .or. &
-+               iEdgeNei_III(3,jSide,jPanel) /= iEdgeNei_III(3,iSide,iPanel)) &
-+               call CON_stop(NameSub//': edge table is not symmetric')
-+       end do
-+    end do
++    do iPanel = 1, nCubePanel; do iSide = 1, 4
++       do jPanel = 1, nCubePanel; do jSide = 1, 4
++          ! The two sides touch if each normal points to the other panel
++          if(sum(Normal_DII(:,iSide,iPanel)*PanelFrame_DDI(:,1,jPanel)) < 0.5 &
++               .or. sum(Normal_DII(:,jSide,jPanel) &
++               *PanelFrame_DDI(:,1,iPanel)) < 0.5) CYCLE
++          iEdgeNei_III(:,iSide,iPanel) = [ jPanel, jSide, merge(1, 0, &
++               sum(Along_DII(:,iSide,iPanel)*Along_DII(:,jSide,jPanel)) < 0) ]
++       end do; end do
++    end do; end do
 +
 +  end subroutine set_cube_panels
 +  !============================================================================
@@ -239,127 +206,88 @@
 +    Eta = atan(sum(Xyz_D*PanelFrame_DDI(:,3,iPanel))/DotMax)
 +
 +  end subroutine cube_xyz_to_panel
-   !============================================================================
-+  subroutine cube_edge_map_real(iPanel, y, z, jPanel, yOut, zOut, IsValid)
++  !============================================================================
++  subroutine cube_edge_map_real( &
++       iPanel, y, z, jPanel, yOut, zOut, IsValid, iSideIn)
 +
 +    ! (y, z) is a point in the normalized coordinates [0,1]^2 of panel
 +    ! iPanel (y along Xi, z along Eta), possibly outside the panel. Return
 +    ! the panel and normalized coordinates where it lies, through the edge
 +    ! it crossed. Outside in both directions (past a cube corner): invalid.
++    ! With iSideIn the point is mapped through that side even if it is inside
++    ! the panel: the result is then outside the neighbor panel.
 +
 +    integer, intent(in):: iPanel
 +    real, intent(in):: y, z
 +    integer, intent(out):: jPanel
 +    real, intent(out):: yOut, zOut
 +    logical, intent(out):: IsValid
++    integer, optional, intent(in):: iSideIn
 +
-+    logical:: IsOutY, IsOutZ
-+    integer:: iSide, jSide
++    integer:: iSide
 +    real:: Depth, Along
 +    !--------------------------------------------------------------------------
-+    IsOutY = y < 0.0 .or. y > 1.0
-+    IsOutZ = z < 0.0 .or. z > 1.0
-+    IsValid = .not.(IsOutY .and. IsOutZ)
 +    jPanel = iPanel; yOut = y; zOut = z
-+    if(.not.IsValid .or. .not.(IsOutY .or. IsOutZ)) RETURN
-+
-+    if(IsOutY)then
-+       Along = z
-+       if(y < 0.0)then
-+          iSide = 1; Depth = -y
-+       else
-+          iSide = 2; Depth = y - 1.0
-+       end if
++    IsValid = .true.
++    if(present(iSideIn))then
++       iSide = iSideIn
 +    else
-+       Along = y
-+       if(z < 0.0)then
-+          iSide = 3; Depth = -z
-+       else
-+          iSide = 4; Depth = z - 1.0
++       iSide = 0
++       if(y < 0.0) iSide = 1
++       if(y > 1.0) iSide = 2
++       if(z < 0.0 .or. z > 1.0)then
++          IsValid = iSide == 0
++          iSide = merge(3, 4, z < 0.0)
 +       end if
++       if(iSide == 0 .or. .not.IsValid) RETURN
 +    end if
-+    jPanel = iEdgeNei_III(1,iSide,iPanel)
-+    jSide  = iEdgeNei_III(2,iSide,iPanel)
-+    if(iEdgeNei_III(3,iSide,iPanel) == 1) Along = 1.0 - Along
-+    select case(jSide)
++
++    ! Distance past the side and position along it
++    select case(iSide)
 +    case(1)
-+       yOut = Depth; zOut = Along
++       Depth = -y;      Along = z
++    case(2)
++       Depth = y - 1.0; Along = z
++    case(3)
++       Depth = -z;      Along = y
++    case(4)
++       Depth = z - 1.0; Along = y
++    end select
++
++    jPanel = iEdgeNei_III(1,iSide,iPanel)
++    if(iEdgeNei_III(3,iSide,iPanel) == 1) Along = 1.0 - Along
++    select case(iEdgeNei_III(2,iSide,iPanel))
++    case(1)
++       yOut = Depth;       zOut = Along
 +    case(2)
 +       yOut = 1.0 - Depth; zOut = Along
 +    case(3)
-+       yOut = Along; zOut = Depth
++       yOut = Along;       zOut = Depth
 +    case(4)
-+       yOut = Along; zOut = 1.0 - Depth
++       yOut = Along;       zOut = 1.0 - Depth
 +    end select
 +
 +  end subroutine cube_edge_map_real
 +  !============================================================================
-+  subroutine cube_edge_map_int(iPanel, j, k, n, jPanel, jOut, kOut, IsValid)
++  subroutine cube_edge_map_int( &
++       iPanel, j, k, n, jPanel, jOut, kOut, IsValid, iSideIn)
 +
 +    ! The same for the cell index (j, k) of a panel with n x n cells, with
-+    ! j and k possibly outside 1..n (a ghost cell). A cell inside the panel
-+    ! next to an edge maps the same way to the neighbor's ghost index, so
-+    ! the routine works in both directions.
++    ! j and k possibly outside 1..n (a ghost cell)
 +
 +    integer, intent(in):: iPanel, j, k, n
 +    integer, intent(out):: jPanel, jOut, kOut
 +    logical, intent(out):: IsValid
++    integer, optional, intent(in):: iSideIn
 +
-+    logical:: IsOutJ, IsOutK
-+    integer:: iSide, jSide, Depth, Along
++    real:: y, z
 +    !--------------------------------------------------------------------------
-+    IsOutJ = j < 1 .or. j > n
-+    IsOutK = k < 1 .or. k > n
-+    IsValid = .not.(IsOutJ .and. IsOutK)
-+    jPanel = iPanel; jOut = j; kOut = k
-+    if(.not.IsValid .or. .not.(IsOutJ .or. IsOutK)) RETURN
-+
-+    if(IsOutJ)then
-+       Along = k
-+       if(j < 1)then
-+          iSide = 1; Depth = 1 - j
-+       else
-+          iSide = 2; Depth = j - n
-+       end if
-+    else
-+       Along = j
-+       if(k < 1)then
-+          iSide = 3; Depth = 1 - k
-+       else
-+          iSide = 4; Depth = k - n
-+       end if
-+    end if
-+    call cube_edge_map_side(iPanel, iSide, Depth, Along, n, jPanel, jOut, kOut)
++    call cube_edge_map_real(iPanel, (j - 0.5)/n, (k - 0.5)/n, &
++         jPanel, y, z, IsValid, iSideIn)
++    jOut = nint(y*n + 0.5)
++    kOut = nint(z*n + 0.5)
 +
 +  end subroutine cube_edge_map_int
-+  !============================================================================
-+  subroutine cube_edge_map_side(iPanel, iSide, Depth, Along, n, &
-+       jPanel, jOut, kOut)
-+
-+    ! A point Depth cells past side iSide of panel iPanel (Depth <= 0 is
-+    ! inside, 1-Depth cells from the edge), at along-edge index Along
-+
-+    integer, intent(in):: iPanel, iSide, Depth, Along, n
-+    integer, intent(out):: jPanel, jOut, kOut
-+
-+    integer:: jSide, AlongNei
-+    !--------------------------------------------------------------------------
-+    jPanel = iEdgeNei_III(1,iSide,iPanel)
-+    jSide  = iEdgeNei_III(2,iSide,iPanel)
-+    AlongNei = Along
-+    if(iEdgeNei_III(3,iSide,iPanel) == 1) AlongNei = n + 1 - Along
-+    select case(jSide)
-+    case(1)
-+       jOut = Depth; kOut = AlongNei
-+    case(2)
-+       jOut = n + 1 - Depth; kOut = AlongNei
-+    case(3)
-+       jOut = AlongNei; kOut = Depth
-+    case(4)
-+       jOut = AlongNei; kOut = n + 1 - Depth
-+    end select
-+
-+  end subroutine cube_edge_map_side
 +  !============================================================================
  end module UABATL_geometry
  !==============================================================================
@@ -375,16 +303,17 @@
  
    use ModUtilities, ONLY: CON_stop
  
-@@ -35,6 +36,8 @@
+@@ -35,6 +36,9 @@
    public:: set_tree_periodic! switch periodicity info on/off as needed
    public:: show_tree        ! show info for debugging
    public:: find_neighbor_for_anynode
 +  public:: cube_node_panel  ! cubedsphere6: panel and cell offset of a node
++  public:: cube_panel       ! cubedsphere6: panel of a node
 +  public:: cube_neighbor    ! cubedsphere6: neighbors of any node
    public:: i_node_new       ! only used in test?
    public:: is_point_inside_node ! only used in test?
  
-@@ -372,6 +375,14 @@
+@@ -372,6 +376,14 @@
              ': there must be an even number of root blocks around the axis')
      end if
  
@@ -399,7 +328,7 @@
      ! Use the first product(nRoot_D) nodes as root nodes in the tree
      iNode = 0
      do kRoot = 1, nRoot_D(3)
-@@ -524,6 +535,12 @@
+@@ -524,6 +536,12 @@
      integer:: iTryAmr, iRank, iRankLast
      real:: RankLimit
  
@@ -412,18 +341,17 @@
      ! Expected number of nodes minus availabla number of nodes
      integer:: DnNodeUsed = 0
  
-@@ -621,10 +638,21 @@
+@@ -620,11 +638,20 @@
+           end if
  
         end do
- 
++
 +       ! cubedsphere6 (GITM patch): a refinement forced across a panel edge
 +       ! is at the same level, so repeat the proper nesting pass until
 +       ! nothing changes
-+       if(IsCubedSphere6 .and. .not.allocated(iStatusPrev_A)) &
-+            allocate(iStatusPrev_A(MaxNode))
 +       LOOPCUBE: do iCubePass = 1, nNode
-+       if(IsCubedSphere6) iStatusPrev_A(1:nNode) = iStatusNew_A(1:nNode)
-+
++       if(IsCubedSphere6) iStatusPrev_A = iStatusNew_A(1:nNode)
+ 
         ! Check proper nesting. Go down level by level. No need to
         ! check base level. Changes in the requests will be applied
         ! to all siblings immediately.
@@ -435,7 +363,7 @@
  
            ! Parallel processing of nodes (blocks)
            LOOPBLOCK: do iBlock = 1, nBlock
-@@ -681,9 +709,16 @@
+@@ -681,9 +708,16 @@
               end if
  
               ! Loop through the at most seven neighbors
@@ -454,11 +382,10 @@
                     if(jRatio == 1 .and. jSide == 2) CYCLE
                     do iSide = iSideMin, iSideMax
                        if(iRatio == 1 .and. iSide == 2) CYCLE
-@@ -695,6 +730,17 @@
- 
+@@ -696,6 +730,17 @@
                        ! Don't check if neighbor is outside the domain
                        if(jNode == Unset_) CYCLE
-+
+ 
 +                      ! A face neighbor on another panel (one direction out)
 +                      IsCrossPanel = .false.
 +                      if(IsCubedSphere6) IsCrossPanel = &
@@ -469,15 +396,15 @@
 +                      if(IsCubedSphere6 .and. .not.IsCrossPanel .and. &
 +                           (jSide < jSideMin .or. jSide > jSideMax .or. &
 +                           kSide < kSideMin .or. kSide > kSideMax)) CYCLE
- 
++
                        ! Get the current and requested levels for the neighbor
                        jLevel = iTree_IA(Level_,jNode)
-@@ -706,8 +752,11 @@
+ 
+@@ -706,8 +751,10 @@
                        ! Nothing to worry about
                        if(iLevelNew == jLevelNew) CYCLE
  
-+                      MaxDiLevel = 2
-+                      if(IsCrossPanel) MaxDiLevel = 1
++                      MaxDiLevel = merge(1, 2, IsCrossPanel)
 +
                        ! Fix levels if difference is too much
 -                      if(iLevelNew >= jLevelNew + 2)then
@@ -485,7 +412,7 @@
  
                           if(jLevelNew < jLevel)then
                              ! Neighbor and its siblings cannot be coarsened
-@@ -723,7 +772,9 @@
+@@ -723,7 +770,9 @@
                           endif
  
                           ! If neighbor was coarser it has to be refined
@@ -496,7 +423,7 @@
                              iStatusNew_A(jNode) = Refine_
                              if(UseUniformAxis)then
                                 if(iNodeAxisNei_A(jNode) /= Unset_) &
-@@ -731,7 +782,7 @@
+@@ -731,7 +780,7 @@
                              end if
                           end if
  
@@ -505,41 +432,34 @@
                           ! Cannot coarsen this node
                           iNodeParent = iTree_IA(Parent_,iNode)
                           do iChild = Child1_, ChildLast_
-@@ -758,6 +809,10 @@
+@@ -757,6 +806,10 @@
+           end if
  
         end do LOOPLEVEL! levels
- 
-+       if(.not.IsCubedSphere6) EXIT LOOPCUBE
-+       if(all(iStatusPrev_A(1:nNode) == iStatusNew_A(1:nNode))) EXIT LOOPCUBE
-+       end do LOOPCUBE
 +
++       if(.not.IsCubedSphere6) EXIT LOOPCUBE
++       if(all(iStatusPrev_A == iStatusNew_A(1:nNode))) EXIT LOOPCUBE
++       end do LOOPCUBE
+ 
         ! For strict AMR (or if there is no refinement) don't check anything
         if(DoStrictAmr .or. count(iStatusNew_A(1:nNode) == Refine_) == 0) &
-             EXIT LOOPTRY
-@@ -851,6 +906,7 @@
+@@ -1184,6 +1237,11 @@
+             iTree_IA(Coord1_:CoordLast_, iNode)*Scale_D
      end if
  
-     if(.not.DoStrictAmr) deallocate(iStatusNew0_A)
-+    if(allocated(iStatusPrev_A)) deallocate(iStatusPrev_A)
- 
-     nNodeUsedNow = nNodeUsed
- 
-@@ -1182,6 +1238,11 @@
-        write(*,*)'iNode, iLevel, Scale_D=', iNode, iLevel, Scale_D
-        write(*,*)'scaled coordinates=', &
-             iTree_IA(Coord1_:CoordLast_, iNode)*Scale_D
-+    end if
-+
 +    if(IsCubedSphere6)then
 +       call cube_neighbor(iNode, iNodeNei_III, DiLevelNei_III)
 +       RETURN
-     end if
- 
++    end if
++
      ! Fill in self-referring info
-@@ -1290,6 +1351,118 @@
+     iNodeNei_III(1:2,1:2,1:2) = iNode
+     DiLevelNei_III(0,0,0)     = 0
+@@ -1289,6 +1347,118 @@
+     end do
  
    end subroutine find_neighbor_for_anynode
-   !============================================================================
++  !============================================================================
 +  subroutine cube_node_panel(iNode, iPanel, jOffset, kOffset, nCellPanel)
 +
 +    ! cubedsphere6 (GITM patch): panel of a node, the cell index offsets of
@@ -586,8 +506,8 @@
 +    ! dimension (altitude in GITM) is not periodic.
 +
 +    integer, intent(in):: iNode
-+    integer, intent(inout):: iNodeNei_III(0:3,0:3,0:3)
-+    integer, intent(inout):: DiLevelNei_III(-1:1,-1:1,-1:1)
++    integer, intent(out):: iNodeNei_III(0:3,0:3,0:3)
++    integer, intent(out):: DiLevelNei_III(-1:1,-1:1,-1:1)
 +
 +    integer:: iLevel, i, j, k, Di, Dj, Dk, jNode, iPanel, jPanel
 +    real:: Scale_D(MaxDim), x, y, z, yPanel, zPanel
@@ -597,8 +517,8 @@
 +    Scale_D = 1.0/nRoot_D
 +    where(iRatio_D == 2) Scale_D = Scale_D/MaxCoord_I(iLevel)
 +
-+    ! Panel of the node; y below is normalized to the panel
-+    iPanel = int((iTree_IA(Coord2_,iNode) - 0.5)*Scale_D(2)*nCubePanel) + 1
++    ! y below is normalized to the panel of the node
++    iPanel = cube_panel(iNode)
 +
 +    iNodeNei_III(1:2,1:2,1:2) = iNode
 +    DiLevelNei_III(0,0,0)     = 0
@@ -651,11 +571,10 @@
 +    end do
 +
 +  end subroutine cube_neighbor
-+  !============================================================================
+   !============================================================================
    subroutine find_neighbor(iBlock)
  
-     use UABATL_size, ONLY: iRatio_D
-@@ -1322,6 +1495,15 @@
+@@ -1322,6 +1492,15 @@
  
      if(DoCheckResChange) DiLevelNeiOld_III = DiLevelNei_IIIB(:,:,:,iBlock)
  
@@ -671,7 +590,7 @@
      ! Fill in self-referring info
      iNodeNei_IIIB(1:2,1:2,1:2,iBlock) = iNode
      DiLevelNei_IIIB(0,0,0,iBlock)     = 0
-@@ -1427,6 +1609,7 @@
+@@ -1427,6 +1606,7 @@
            end do
         end do
      end do
@@ -687,108 +606,54 @@
    	IsCylindricalAxis, IsSphericalAxis, IsLatitudeAxis, Lat_, Theta_, &
 -  	coord_to_xyz
 +  	coord_to_xyz, &
-+        IsCubedSphere6, cube_edge_map_int, cube_edge_map_side ! GITM cube patch
++        IsCubedSphere6, cube_edge_map_int ! GITM cube patch
    use ModNumConst, ONLY: cPi, cHalfPi
    use UABATL_high_order, ONLY: restrict_high_order_reschange, &
    	prolong_high_order_amr, &
-@@ -1002,7 +1003,87 @@
+@@ -1002,6 +1003,34 @@
           nint(Scalar_VGB(1,MinI:MaxI,MinJ:MaxJ,MinK:MaxK,1:nBlock))
  
    end subroutine message_pass_ng_int1
-+  !============================================================================
-+  subroutine cube_send_image(iPanelS, iSide, jCell, kCell, nCellPanel, &
-+       iPanelR, jImage, kImage)
-+
-+    ! cubedsphere6 (GITM patch): panel index of the receiver's ghost cell
-+    ! that holds panel cell (jCell, kCell) of panel iPanelS, a cell next to
-+    ! side iSide
-+
-+    integer, intent(in):: iPanelS, iSide, jCell, kCell, nCellPanel, iPanelR
-+    integer, intent(out):: jImage, kImage
-+
-+    integer:: jPanel, Depth, Along
-+    !--------------------------------------------------------------------------
-+    select case(iSide)
-+    case(1)
-+       Depth = 1 - jCell; Along = kCell
-+    case(2)
-+       Depth = jCell - nCellPanel; Along = kCell
-+    case(3)
-+       Depth = 1 - kCell; Along = jCell
-+    case default
-+       Depth = kCell - nCellPanel; Along = jCell
-+    end select
-+    call cube_edge_map_side(iPanelS, iSide, Depth, Along, nCellPanel, &
-+         jPanel, jImage, kImage)
-+    if(jPanel /= iPanelR) call CON_stop('cube_send_image: '// &
-+         'the image is not in the receiver panel')
-+
-+  end subroutine cube_send_image
-   !============================================================================
-+  subroutine cube_recv_source(iPanelR, jGhost, kGhost, nCellPanel, &
-+       iPanelS, jOffS, kOffS, jSMin, jSMax, kSMin, kSMax, jSend, kSend)
-+
-+    ! cubedsphere6 (GITM patch): sender block cell whose value goes to the
-+    ! receiver's ghost cell with (extended) panel index (jGhost, kGhost)
-+
-+    integer, intent(in):: iPanelR, jGhost, kGhost, nCellPanel, iPanelS
-+    integer, intent(in):: jOffS, kOffS, jSMin, jSMax, kSMin, kSMax
-+    integer, intent(out):: jSend, kSend
-+
-+    integer:: jPanel
-+    logical:: IsValid
-+    !--------------------------------------------------------------------------
-+    call cube_edge_map_int(iPanelR, jGhost, kGhost, nCellPanel, &
-+         jPanel, jSend, kSend, IsValid)
-+    jSend = jSend - jOffS; kSend = kSend - kOffS
-+    if(.not.IsValid .or. jPanel /= iPanelS .or. &
-+         jSend < jSMin .or. jSend > jSMax .or. &
-+         kSend < kSMin .or. kSend > kSMax) call CON_stop('cube_recv_source: '// &
-+         'the source is not in the sender range')
-+
-+  end subroutine cube_recv_source
 +  !============================================================================
 +  logical function is_cube_cross_panel(iDir, jDir, kDir, iBlock)
 +
 +    ! cubedsphere6 (GITM patch): is any neighbor of block iBlock in
 +    ! direction (iDir,jDir,kDir) on another panel?
 +
-+    use UABATL_tree, ONLY: iNodeNei_IIIB, iNode_B, cube_node_panel
++    use UABATL_tree, ONLY: iNodeNei_IIIB, iNode_B, cube_panel
 +
 +    integer, intent(in):: iDir, jDir, kDir, iBlock
 +
-+    integer:: i, j, k, iPanel, jPanel, iOff, jOff, n
++    integer:: i, j, k, iPanel, jNode
 +    ! Neighbor index range (0:3 per dimension) of direction -1, 0, +1
 +    integer, parameter:: iMin_I(-1:1) = [0, 1, 3], iMax_I(-1:1) = [0, 2, 3]
 +    !--------------------------------------------------------------------------
-+    is_cube_cross_panel = .false.
-+    call cube_node_panel(iNode_B(iBlock), iPanel, iOff, jOff, n)
++    is_cube_cross_panel = .true.
++    iPanel = cube_panel(iNode_B(iBlock))
 +    do k = iMin_I(kDir), iMax_I(kDir)
 +       do j = iMin_I(jDir), iMax_I(jDir)
 +          do i = iMin_I(iDir), iMax_I(iDir)
-+             if(iNodeNei_IIIB(i,j,k,iBlock) <= 0) CYCLE
-+             call cube_node_panel(iNodeNei_IIIB(i,j,k,iBlock), jPanel, &
-+                  iOff, jOff, n)
-+             if(jPanel /= iPanel) is_cube_cross_panel = .true.
++             jNode = iNodeNei_IIIB(i,j,k,iBlock)
++             if(jNode <= 0) CYCLE
++             if(cube_panel(jNode) /= iPanel) RETURN
 +          end do
 +       end do
 +    end do
++    is_cube_cross_panel = .false.
 +
 +  end function is_cube_cross_panel
-+  !============================================================================
+   !============================================================================
    subroutine message_pass_block(iBlockSend, nVar, nG, State_VGB, &
         DoRemote, TimeOld_B, Time_B, iLevelMin, iLevelMax, UseOpenACCIn)
- 
-@@ -1110,6 +1191,19 @@
- 
+@@ -1111,6 +1140,19 @@
               ! Level difference = own_level - neighbor_level
               DiLevel = DiLevelNei_IIIB(iDir,jDir,kDir,iBlockSend)
-+
+ 
 +             ! cubedsphere6 (GITM patch): no resolution change across a
 +             ! panel edge yet. Face neighbors on another panel have the same
 +             ! level (adapt_tree); a diagonal one may not: then the corner
 +             ! ghost cells are not filled here (GITM fills them).
-+             if(IsCubedSphere6 .and. (DiLevel == 1 .or. DiLevel == -1))then
++             if(IsCubedSphere6 .and. abs(DiLevel) == 1)then
 +                if(is_cube_cross_panel(iDir, jDir, kDir, iBlockSend))then
 +                   if(abs(iDir) + abs(jDir) + abs(kDir) == 1) &
 +                        call CON_stop('message_pass_block: resolution '// &
@@ -796,10 +661,11 @@
 +                   CYCLE
 +                end if
 +             end if
- 
++
               ! Skip if the receiving block grid level is not
               ! in range. Time levels of the receiving block(s)
-@@ -1607,6 +1701,7 @@
+              ! will be checked later if UseTimeLevel is true.
+@@ -1607,6 +1649,7 @@
  
        use UABATL_size, ONLY: MaxBlock, nI, nJ, nK, jDim_, kDim_
        use UABATL_mpi, ONLY: iProc
@@ -807,22 +673,22 @@
  
        integer, intent(in):: iDir, jDir, kDir, iNodeSend, iBlockSend, nVar, nG
        real, intent(inout):: State_VGB(nVar,&
-@@ -1628,6 +1723,10 @@
+@@ -1628,6 +1671,11 @@
        ! Message passing across the pole can reverse the recv. index range
        integer :: DiR, DjR, DkR
  
 +      ! cubedsphere6 (GITM patch): copy across a panel edge
 +      integer :: iPanelS, jOffS, kOffS, iPanelR, jOffR, kOffR, nCellPanel
-+      integer :: iSide, jR1, kR1, jR2, kR2, jS, kS
++      integer :: iSide, jR1, kR1, jR2, kR2, jS, kS, jPanel
++      logical :: IsValid
 +
        character(len=*), parameter:: NameSub = 'do_equal'
        !------------------------------------------------------------------------
        DiR = 1; DjR = 1; DkR = 1
-@@ -1703,6 +1802,75 @@
-       jSMax = iEqualS_DII(2,jDir,Max_)
+@@ -1704,6 +1752,69 @@
        kSMin = iEqualS_DII(3,kDir,Min_)
        kSMax = iEqualS_DII(3,kDir,Max_)
-+
+ 
 +      iPanelS = 0; iPanelR = 0
 +      if(IsCubedSphere6)then
 +         call cube_node_panel(iNodeSend, iPanelS, jOffS, kOffS, nCellPanel)
@@ -841,59 +707,54 @@
 +         end if
 +         ! The receiver's ghost range: the images of two opposite corners
 +         ! of the sender range in the receiver's (extended) panel index
-+         call cube_send_image(iPanelS, iSide, jOffS + jSMin, kOffS + kSMin, &
-+              nCellPanel, iPanelR, jR1, kR1)
-+         call cube_send_image(iPanelS, iSide, jOffS + jSMax, kOffS + kSMax, &
-+              nCellPanel, iPanelR, jR2, kR2)
++         call cube_edge_map_int(iPanelS, jOffS + jSMin, kOffS + kSMin, &
++              nCellPanel, jPanel, jR1, kR1, IsValid, iSide)
++         call cube_edge_map_int(iPanelS, jOffS + jSMax, kOffS + kSMax, &
++              nCellPanel, jPanel, jR2, kR2, IsValid, iSide)
 +         jRMin = min(jR1, jR2) - jOffR; jRMax = max(jR1, jR2) - jOffR
 +         kRMin = min(kR1, kR2) - kOffR; kRMax = max(kR1, kR2) - kOffR
 +         iRMin = iSMin; iRMax = iSMax
 +
-+         if(iProc == iProcRecv)then
-+            ! Local copy, in the receiver's order
-+            do k = kRMin, kRMax; do j = jRMin, jRMax
-+               call cube_recv_source(iPanelR, jOffR + j, kOffR + k, &
-+                    nCellPanel, iPanelS, jOffS, kOffS, jSMin, jSMax, &
-+                    kSMin, kSMax, jS, kS)
-+               do i = iRMin, iRMax
-+                  State_VGB(:,i,j,k,iBlockRecv) = &
-+                       State_VGB(:,i,jS,kS,iBlockSend)
-+               end do
-+            end do; end do
-+         else
-+            ! Send buffer in the receiver's order (as buffer_to_state reads)
++         if(iProc /= iProcRecv)then
++            ! Header of the message, as buffer_to_state reads it
 +            iBufferS = iBufferS_P(iProcRecv)
-+            BufferS_I(iBufferS+1) = iBlockRecv
-+            BufferS_I(iBufferS+2) = iRMin
-+            BufferS_I(iBufferS+3) = iRMax
-+            BufferS_I(iBufferS+4) = jRMin
-+            BufferS_I(iBufferS+5) = jRMax
-+            BufferS_I(iBufferS+6) = kRMin
-+            BufferS_I(iBufferS+7) = kRMax
++            BufferS_I(iBufferS+1:iBufferS+7) = &
++                 [ iBlockRecv, iRMin, iRMax, jRMin, jRMax, kRMin, kRMax ]
 +            iBufferS = iBufferS + 1 + 2*nDim
 +            if(present(Time_B))then
 +               iBufferS = iBufferS + 1
 +               BufferS_I(iBufferS) = Time_B(iBlockSend)
 +            end if
-+            do k = kRMin, kRMax; do j = jRMin, jRMax
-+               call cube_recv_source(iPanelR, jOffR + j, kOffR + k, &
-+                    nCellPanel, iPanelS, jOffS, kOffS, jSMin, jSMax, &
-+                    kSMin, kSMax, jS, kS)
-+               do i = iRMin, iRMax
-+                  do iVarS = 1, nVar
-+                     BufferS_I(iBufferS+iVarS) = &
-+                          State_VGB(iVarS,i,jS,kS,iBlockSend)
-+                  end do
-+                  iBufferS = iBufferS + nVar
-+               end do
-+            end do; end do
-+            iBufferS_P(iProcRecv) = iBufferS
 +         end if
++
++         ! Copy in the receiver's order
++         do k = kRMin, kRMax; do j = jRMin, jRMax
++            ! The sender's cell for this ghost cell
++            call cube_edge_map_int(iPanelR, jOffR + j, kOffR + k, &
++                 nCellPanel, jPanel, jS, kS, IsValid)
++            jS = jS - jOffS; kS = kS - kOffS
++            if(.not.IsValid .or. jPanel /= iPanelS .or. &
++                 jS < jSMin .or. jS > jSMax .or. &
++                 kS < kSMin .or. kS > kSMax) call CON_stop(NameSub// &
++                 ': ghost cell source is not in the sender range')
++            do i = iRMin, iRMax
++               if(iProc == iProcRecv)then
++                  State_VGB(:,i,j,k,iBlockRecv) = &
++                       State_VGB(:,i,jS,kS,iBlockSend)
++               else
++                  BufferS_I(iBufferS+1:iBufferS+nVar) = &
++                       State_VGB(:,i,jS,kS,iBlockSend)
++                  iBufferS = iBufferS + nVar
++               end if
++            end do
++         end do; end do
++         if(iProc /= iProcRecv) iBufferS_P(iProcRecv) = iBufferS
 +         RETURN
 +      end if
- 
++
        if(iProc == iProcRecv)then
           ! Local copy
+          if(nDim > 1) DiR = sign(1, iRMax - iRMin)
 --- a/srcUABATL/BATL_grid.f90
 +++ b/srcUABATL/BATL_grid.f90
 @@ -256,7 +256,8 @@
@@ -933,7 +794,7 @@
    end subroutine calc_metrics
    !============================================================================
 -  real function area_cubed_sphere(Lon, Lat, dLon, dLat)
-+  real function area_cubed_sphere(Lon, Lat, dLon, dLat, iPanelIn)
++  real function area_cubed_sphere(Lon, Lat, dLon, dLat, iPanel)
  
      ! Calculate area of cubed sphere rectangle [Lon,Lon+dLon] x [Lat,Lat+dLat]
      ! for unit radial distance
@@ -942,22 +803,22 @@
  
      real, intent(in):: Lon, Lat, dLon, dLat
 +    ! cubedsphere6 (GITM patch): panel of (Lon, Lat), which are then the
-+    ! panel angles; 0 or absent: the one-panel 'cubedsphere'
-+    integer, optional, intent(in):: iPanelIn
++    ! panel angles; 0: the one-panel 'cubedsphere'
++    integer, intent(in):: iPanel
  
      integer:: i
      real:: Coord_DI(MaxDim,4), Xyz_DI(MaxDim,4)
-@@ -2109,6 +2121,13 @@
+@@ -2109,7 +2121,12 @@
  
      ! Convert to Xyz coordinate
      do i = 1, 4
-+       if(present(iPanelIn))then
-+          if(iPanelIn > 0)then
-+             call cube_panel_to_xyz(iPanelIn, Coord_DI(2,i), Coord_DI(3,i), &
-+                  Xyz_DI(:,i))
-+             CYCLE
-+          end if
+-       call coord_to_xyz(Coord_DI(:,i), Xyz_DI(:,i))
++       if(iPanel > 0)then
++          call cube_panel_to_xyz(iPanel, Coord_DI(2,i), Coord_DI(3,i), &
++               Xyz_DI(:,i))
++       else
++          call coord_to_xyz(Coord_DI(:,i), Xyz_DI(:,i))
 +       end if
-        call coord_to_xyz(Coord_DI(:,i), Xyz_DI(:,i))
      end do
  
+     ! Calculate the cos of the 4 sides and the two diagonals

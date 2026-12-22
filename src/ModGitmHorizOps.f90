@@ -39,7 +39,8 @@ module ModGitmHorizOps
                              CosLatitude_GB, GradCoefJ_IGB, GradCoefK_IGB, &
                              InvCellLength_GDB, FaceDist_GDB, InvFaceDist_GDB, &
                              AngularScale_DGB, DirToEN_DDGB, CellLength_GDB, &
-                             FaceScaleJ_GB, FaceScaleK_GB, CoordJ_GB, CoordK_GB
+                             FaceScaleJ_GB, FaceScaleK_GB, CoordJ_GB, CoordK_GB, &
+                             inv_sin_grid_angle
 
   implicit none
 
@@ -52,249 +53,120 @@ contains
   !============================================================================
   subroutine UAM_Gradient(Array_G, Gradient_CD, iBlock)
 
-    ! This routine calculates the gradients of a scalar quantity
-    ! in spherical coordinates. It is working with a single block, but needs the
-    ! variable "iBlock" because it has to figure out where it is in the
-    ! grid. It is assumed that in Array_G the ghostcells are defined.
-    !
-    ! Stage A layout: Array_G(alt, lon, lat), Gradient_CD(alt, lon, lat, 3)
+    ! The (east, north, up) gradient of a scalar in the physical cells of
+    ! block iBlock. The ghost cells of Array_G must be set.
 
-    integer, intent(in) :: iBlock
-    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2), intent(in)  :: Array_G
-    real, dimension(nAlts, nLons, nLats, 3), intent(out) :: Gradient_CD
-
-    ! These are delta altitude variables for a nonuniform grid:
-    real :: Drp, Drm, DrmOverDrp, Drr2, Bottom
-
-    real :: InvCosLat
-
-    integer :: iLat, iLon, iAlt
-    !---------------------------------------------------------------------------
-    Gradient_CD = 0.0
-
-    !\
-    ! East First
-    !/
-
-    if (UseGenericOps) then
-      call gradient_generic(Array_G, 1, nAlts, 1, nLons, 1, nLats, &
-                            1, nAlts, 1, nLons, 1, nLats, Gradient_CD, iBlock)
-    elseif (nLons > 1) then
-
-      do iLat = 1, nLats
-        do iLon = 1, nLons
-          !!! angle is limited to 80 degrees. Why ???
-          InvCosLat = 1./max(CosLatitude_GB(iLon, iLat, iBlock), 0.17)
-          do iAlt = 1, nAlts
-            Gradient_CD(iAlt, iLon, iLat, iEast_) = &
-              (GradCoefJ_IGB(-1, iLon, iBlock)*Array_G(iAlt, iLon - 1, iLat) &
-               + GradCoefJ_IGB(0, iLon, iBlock)*Array_G(iAlt, iLon, iLat) &
-               + GradCoefJ_IGB(1, iLon, iBlock)*Array_G(iAlt, iLon + 1, iLat) &
-               )*InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)*InvCosLat
-          enddo
-        enddo
-      enddo
-
-    endif
-
-    !\
-    ! North Second
-    !/
-
-    if (nLats > 1 .and. .not. UseGenericOps) then
-      do iLat = 1, nLats
-        do iLon = 1, nLons
-          do iAlt = 1, nAlts
-            Gradient_CD(iAlt, iLon, iLat, iNorth_) = &
-              (GradCoefK_IGB(-1, iLat, iBlock)*Array_G(iAlt, iLon, iLat - 1) &
-               + GradCoefK_IGB(0, iLat, iBlock)*Array_G(iAlt, iLon, iLat) &
-               + GradCoefK_IGB(1, iLat, iBlock)*Array_G(iAlt, iLon, iLat + 1) &
-               )*InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)
-          enddo
-        enddo
-      enddo
-
-    endif
-
-    !\
-    ! Up Third
-    !/
-
-    if (nAlts > 1) then
-
-      do iLat = 1, nLats
-        do iLon = 1, nLons
-          do iAlt = 1, nAlts
-            ! Second order gradient for non-uniform grid
-            Drp = RadialDistance_GB(iAlt + 1, iLon, iLat, iBlock) &
-                  - RadialDistance_GB(iAlt, iLon, iLat, iBlock)
-            Drm = RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-                  - RadialDistance_GB(iAlt - 1, iLon, iLat, iBlock)
-            DrmOverDrp = Drm/Drp
-            Drr2 = DrmOverDrp**2
-            Bottom = Drm*(1 + DrmOverDrp)
-
-            Gradient_CD(iAlt, iLon, iLat, iUp_) = &
-              (Drr2*Array_G(iAlt + 1, iLon, iLat) &
-               - Array_G(iAlt - 1, iLon, iLat) &
-               - (Drr2 - 1)*Array_G(iAlt, iLon, iLat))/Bottom
-
-          enddo
-        enddo
-      enddo
-
-    endif
-
-  end subroutine UAM_Gradient
-
-  subroutine UAM_Gradient_GC(Array_G, Gradient_GC, iBlock)
-
-    ! This routine calculates the gradients of a scalar quantity
-    ! in spherical coordinates. It is working with a single block, but needs the
-    ! variable "iBlock" because it has to figure out where it is in the
-    ! grid. It is assumed that in Array_G the ghostcells are defined.
-    !
-    ! Stage A layout: Array_G(alt, lon, lat), Gradient_GC(alt, lon, lat, 3)
-
-    integer, intent(in) :: iBlock
-    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2), intent(in)  :: Array_G
-    real, dimension(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3), intent(out) :: &
-      Gradient_GC
-
-    ! These are delta altitude variables for a nonuniform grid:
-    real :: Drp, Drm, DrmOverDrp, Drr2, Bottom
-
-    real :: InvCosLat
-
-    integer :: iLat, iLon, iAlt
-    !---------------------------------------------------------------------------
-    Gradient_GC = 0.0
-
-    if (UseGenericOps) then
-      call gradient_generic(Array_G, -1, nAlts + 2, -1, nLons + 2, -1, nLats + 2, &
-                            -1, nAlts + 2, 0, nLons + 1, 0, nLats + 1, &
-                            Gradient_GC, iBlock)
-    elseif (nLons > 1) then
-
-      do iLat = -1, nLats + 2
-        do iLon = 0, nLons + 1
-          !!! angle is limited to 80 degrees. Why ???
-          InvCosLat = 1./max(CosLatitude_GB(iLon, iLat, iBlock), 0.17)
-          do iAlt = -1, nAlts + 2
-            Gradient_GC(iAlt, iLon, iLat, iEast_) = &
-              (GradCoefJ_IGB(-1, iLon, iBlock)*Array_G(iAlt, iLon - 1, iLat) &
-               + GradCoefJ_IGB(0, iLon, iBlock)*Array_G(iAlt, iLon, iLat) &
-               + GradCoefJ_IGB(1, iLon, iBlock)*Array_G(iAlt, iLon + 1, iLat) &
-               )*InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)*InvCosLat
-          enddo
-        enddo
-      enddo
-
-    endif
-
-    !\
-    ! North Second
-    !/
-
-    if (nLats > 1 .and. .not. UseGenericOps) then
-      do iLat = 0, nLats + 1
-        do iLon = -1, nLons + 2
-          do iAlt = -1, nAlts + 2
-            Gradient_GC(iAlt, iLon, iLat, iNorth_) = &
-              (GradCoefK_IGB(-1, iLat, iBlock)*Array_G(iAlt, iLon, iLat - 1) &
-               + GradCoefK_IGB(0, iLat, iBlock)*Array_G(iAlt, iLon, iLat) &
-               + GradCoefK_IGB(1, iLat, iBlock)*Array_G(iAlt, iLon, iLat + 1) &
-               )*InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)
-          enddo
-        enddo
-      enddo
-
-    endif
-
-    !\
-    ! Up Third
-    !/
-
-    if (nAlts > 1) then
-
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-          do iAlt = 0, nAlts + 1
-            ! Second order gradient for non-uniform grid
-            Drp = RadialDistance_GB(iAlt + 1, iLon, iLat, iBlock) &
-                  - RadialDistance_GB(iAlt, iLon, iLat, iBlock)
-            Drm = RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-                  - RadialDistance_GB(iAlt - 1, iLon, iLat, iBlock)
-            DrmOverDrp = Drm/Drp
-            Drr2 = DrmOverDrp**2
-            Bottom = Drm*(1 + DrmOverDrp)
-
-            Gradient_GC(iAlt, iLon, iLat, iUp_) = &
-              (Drr2*Array_G(iAlt + 1, iLon, iLat) &
-               - Array_G(iAlt - 1, iLon, iLat) &
-               - (Drr2 - 1)*Array_G(iAlt, iLon, iLat))/Bottom
-
-          enddo
-        enddo
-      enddo
-
-    endif
-
-  end subroutine UAM_Gradient_GC
-
-  !============================================================================
-  subroutine gradient_generic(Array_G, iAltMin, iAltMax, iLonMin, iLonMax, &
-                              iLatMin, iLatMax, iAltMinD, iAltMaxD, iJMinD, &
-                              iJMaxD, iKMinD, iKMaxD, Gradient_GD, iBlock)
-
-    ! East and north gradient from the derivatives along the grid lines:
-    ! dA/ds_J over iJMinD:iJMaxD, dA/ds_K over iKMinD:iKMaxD (where the
-    ! 3 point stencils have their neighbours); outside those ranges the
-    ! derivative along that direction is taken to be zero. The cells set
-    ! are iAltMin:iAltMax, iLonMin:iLonMax, iLatMin:iLatMax; the vertical
-    ! component is left to the caller.
-
-    integer, intent(in) :: iAltMin, iAltMax, iLonMin, iLonMax
-    integer, intent(in) :: iLatMin, iLatMax
-    integer, intent(in) :: iAltMinD, iAltMaxD, iJMinD, iJMaxD, iKMinD, iKMaxD
     integer, intent(in) :: iBlock
     real, intent(in) :: Array_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
-    real, intent(inout) :: Gradient_GD(iAltMin:iAltMax, iLonMin:iLonMax, &
-                                       iLatMin:iLatMax, 3)
-
-    real :: DerivJ, DerivK
-    integer :: iAlt, iLon, iLat
+    real, intent(out) :: Gradient_CD(nAlts, nLons, nLats, 3)
     !--------------------------------------------------------------------------
+    call calc_gradient(0, Array_G, Gradient_CD, iBlock)
+
+  end subroutine UAM_Gradient
+  !============================================================================
+  subroutine UAM_Gradient_GC(Array_G, Gradient_GC, iBlock)
+
+    ! Same as UAM_Gradient, ghost cells included. A derivative is 0 in the
+    ! outermost ghost cells along its direction (no neighbor on one side).
+
+    integer, intent(in) :: iBlock
+    real, intent(in) :: Array_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
+    real, intent(out) :: &
+      Gradient_GC(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 3)
+    !--------------------------------------------------------------------------
+    call calc_gradient(2, Array_G, Gradient_GC, iBlock)
+
+  end subroutine UAM_Gradient_GC
+  !============================================================================
+  subroutine calc_gradient(nGhost, Array_G, Gradient_GD, iBlock)
+
+    ! The gradient in the physical cells and nGhost layers of ghost cells
+
+    integer, intent(in) :: nGhost, iBlock
+    real, intent(in) :: Array_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
+    real, intent(out) :: Gradient_GD(1 - nGhost:nAlts + nGhost, &
+                                     1 - nGhost:nLons + nGhost, &
+                                     1 - nGhost:nLats + nGhost, 3)
+
+    ! Vertical derivative on the nonuniform altitude grid
+    real :: Drp, Drm, DrmOverDrp, Drr2, Bottom
+
+    ! Derivatives along the grid lines of J and K
+    real :: DerivJ, DerivK, InvCosLat
+
+    ! The cells to set, and those with two neighbors along each direction
+    integer :: iAltMin, iAltMax, iLonMin, iLonMax, iLatMin, iLatMax
+    logical :: DoJ, DoK
+
+    integer :: iLat, iLon, iAlt
+    !--------------------------------------------------------------------------
+    Gradient_GD = 0.0
+
+    iAltMin = 1 - nGhost; iAltMax = nAlts + nGhost
+    iLonMin = 1 - nGhost; iLonMax = nLons + nGhost
+    iLatMin = 1 - nGhost; iLatMax = nLats + nGhost
+
+    ! East and north
     do iLat = iLatMin, iLatMax
+      DoK = nLats > 1 .and. iLat >= 0 .and. iLat <= nLats + 1
       do iLon = iLonMin, iLonMax
-        do iAlt = max(iAltMin, iAltMinD), min(iAltMax, iAltMaxD)
+        DoJ = nLons > 1 .and. iLon >= 0 .and. iLon <= nLons + 1
+        !!! angle is limited to 80 degrees. Why ???
+        InvCosLat = 1./max(CosLatitude_GB(iLon, iLat, iBlock), 0.17)
+        do iAlt = iAltMin, iAltMax
           DerivJ = 0.0
-          if (nLons > 1 .and. iLon >= iJMinD .and. iLon <= iJMaxD) &
-            DerivJ = &
+          if (DoJ) DerivJ = &
             (GradCoefJ_IGB(-1, iLon, iBlock)*Array_G(iAlt, iLon - 1, iLat) &
              + GradCoefJ_IGB(0, iLon, iBlock)*Array_G(iAlt, iLon, iLat) &
              + GradCoefJ_IGB(1, iLon, iBlock)*Array_G(iAlt, iLon + 1, iLat)) &
-            *InvRadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-            /AngularScale_DGB(iDirJ_, iLon, iLat, iBlock)
+            *InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)
           DerivK = 0.0
-          if (nLats > 1 .and. iLat >= iKMinD .and. iLat <= iKMaxD) &
-            DerivK = &
+          if (DoK) DerivK = &
             (GradCoefK_IGB(-1, iLat, iBlock)*Array_G(iAlt, iLon, iLat - 1) &
              + GradCoefK_IGB(0, iLat, iBlock)*Array_G(iAlt, iLon, iLat) &
              + GradCoefK_IGB(1, iLat, iBlock)*Array_G(iAlt, iLon, iLat + 1)) &
-            *InvRadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-            /AngularScale_DGB(iDirK_, iLon, iLat, iBlock)
-          Gradient_GD(iAlt, iLon, iLat, iEast_) = &
-            DirToEN_DDGB(1, iDirJ_, iLon, iLat, iBlock)*DerivJ &
-            + DirToEN_DDGB(1, iDirK_, iLon, iLat, iBlock)*DerivK
-          Gradient_GD(iAlt, iLon, iLat, iNorth_) = &
-            DirToEN_DDGB(2, iDirJ_, iLon, iLat, iBlock)*DerivJ &
-            + DirToEN_DDGB(2, iDirK_, iLon, iLat, iBlock)*DerivK
+            *InvRadialDistance_GB(iAlt, iLon, iLat, iBlock)
+
+          if (UseGenericOps) then
+            DerivJ = DerivJ/AngularScale_DGB(iDirJ_, iLon, iLat, iBlock)
+            DerivK = DerivK/AngularScale_DGB(iDirK_, iLon, iLat, iBlock)
+            Gradient_GD(iAlt, iLon, iLat, iEast_) = &
+              DirToEN_DDGB(1, iDirJ_, iLon, iLat, iBlock)*DerivJ &
+              + DirToEN_DDGB(1, iDirK_, iLon, iLat, iBlock)*DerivK
+            Gradient_GD(iAlt, iLon, iLat, iNorth_) = &
+              DirToEN_DDGB(2, iDirJ_, iLon, iLat, iBlock)*DerivJ &
+              + DirToEN_DDGB(2, iDirK_, iLon, iLat, iBlock)*DerivK
+          else
+            Gradient_GD(iAlt, iLon, iLat, iEast_) = DerivJ*InvCosLat
+            Gradient_GD(iAlt, iLon, iLat, iNorth_) = DerivK
+          endif
         enddo
       enddo
     enddo
 
-  end subroutine gradient_generic
+    ! Up: second order gradient for non-uniform grid
+    if (nAlts > 1) then
+      do iLat = iLatMin, iLatMax
+        do iLon = iLonMin, iLonMax
+          do iAlt = max(iAltMin, 0), min(iAltMax, nAlts + 1)
+            Drp = RadialDistance_GB(iAlt + 1, iLon, iLat, iBlock) &
+                  - RadialDistance_GB(iAlt, iLon, iLat, iBlock)
+            Drm = RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
+                  - RadialDistance_GB(iAlt - 1, iLon, iLat, iBlock)
+            DrmOverDrp = Drm/Drp
+            Drr2 = DrmOverDrp**2
+            Bottom = Drm*(1 + DrmOverDrp)
+
+            Gradient_GD(iAlt, iLon, iLat, iUp_) = &
+              (Drr2*Array_G(iAlt + 1, iLon, iLat) &
+               - Array_G(iAlt - 1, iLon, iLat) &
+               - (Drr2 - 1)*Array_G(iAlt, iLon, iLat))/Bottom
+          enddo
+        enddo
+      enddo
+    endif
+
+  end subroutine calc_gradient
   !============================================================================
   subroutine horiz_rusanov(iAlt, iBlock, Var_G, dVarDAlt_C, &
                            GradEast_C, GradNorth_C, DiffJ_C, DiffK_C)
@@ -315,7 +187,7 @@ contains
     real :: GradJ_C(nLons, nLats), GradK_C(nLons, nLats)
     real, dimension(1:nLons + 1) :: VarWest, VarEast, DiffFluxJ
     real, dimension(1:nLats + 1) :: VarSouth, VarNorth, DiffFluxK
-    real :: InvdLon(nLons), InvdLat(nLats), TempVar(-1:nLats + 2)
+    real :: InvdLon(nLons), InvdLat(nLats)
     integer :: iLon, iLat
     !--------------------------------------------------------------------------
 
@@ -324,8 +196,10 @@ contains
 
       InvdLon = InvCellLength_GDB(iAlt, 1:nLons, iLat, iDirJ_, iBlock)
 
-      call calc_facevalues_lons(iLat, iAlt, iBlock, &
-                                Var_G(:, iLat), VarWest, VarEast)
+      call calc_facevalues(nLons, Var_G(:, iLat), &
+                           FaceDist_GDB(iAlt, :, iLat, iDirJ_, iBlock), &
+                           InvFaceDist_GDB(iAlt, :, iLat, iDirJ_, iBlock), &
+                           VarWest, VarEast)
 
       ! Gradient based on averaged West/East values
       GradJ_C(:, iLat) = 0.5* &
@@ -345,11 +219,12 @@ contains
 
     ! Along K
     do iLon = 1, nLons
-      TempVar(-1:nLats + 2) = Var_G(iLon, -1:nLats + 2)
       InvdLat = InvCellLength_GDB(iAlt, iLon, 1:nLats, iDirK_, iBlock)
 
-      call calc_facevalues_lats(iLon, iAlt, iBlock, TempVar, &
-                                VarSouth, VarNorth)
+      call calc_facevalues(nLats, Var_G(iLon, :), &
+                           FaceDist_GDB(iAlt, iLon, :, iDirK_, iBlock), &
+                           InvFaceDist_GDB(iAlt, iLon, :, iDirK_, iBlock), &
+                           VarSouth, VarNorth)
 
       ! Gradient based on averaged Left/Right values
       GradK_C(iLon, :) = 0.5* &
@@ -388,101 +263,39 @@ contains
 
   end subroutine horiz_rusanov
   !============================================================================
-  subroutine calc_facevalues_lats(iLon, iAlt, iBlock, Var, VarLeft, VarRight)
+  subroutine calc_facevalues(n, Var_G, Dist_F, InvDist_F, VarLeft_F, VarRight_F)
 
-    integer, intent(in) :: iLon, iAlt, iBlock
+    ! Limited values on the two sides of the faces of one grid line of n
+    ! cells: face i is between cells i-1 and i, Dist_F(i) apart
 
-    real, intent(in)    :: Var(-1:nLats + 2)
-    real, intent(out)   :: VarLeft(1:nLats + 1), VarRight(1:nLats + 1)
-
-    real :: dVarUp, dVarDown, dVarLimited(0:nLats + 1)
+    integer, intent(in) :: n
+    real, intent(in) :: Var_G(-1:), Dist_F(-1:), InvDist_F(-1:) ! up to n+2
+    real, intent(out) :: VarLeft_F(1:n + 1), VarRight_F(1:n + 1)
 
     real, parameter :: Factor1 = 0.6250000 ! 15/24
     real, parameter :: Factor2 = 0.0416667 !  1/24
-    real :: h
 
-    integer :: iLat
-    !---------------------------------------------------------------------------
+    real :: dVar_F(0:n + 2), dVarLimited_G(0:n + 1)
+    integer :: i
+    !--------------------------------------------------------------------------
+    ! The derivative on the faces: 4 point formula, 2 points at the ends
+    dVar_F(0) = (Var_G(0) - Var_G(-1))*InvDist_F(0)
+    do i = 1, n + 1
+      dVar_F(i) = InvDist_F(i)*2*(Factor1*(Var_G(i) - Var_G(i - 1)) &
+                                  - Factor2*(Var_G(i + 1) - Var_G(i - 2)))
+    enddo
+    dVar_F(n + 2) = (Var_G(n + 2) - Var_G(n + 1))*InvDist_F(n + 2)
 
-    iLat = 0
-
-    h = InvFaceDist_GDB(iAlt, iLon, iLat + 1, iDirK_, iBlock)*2
-    dVarUp = h*(Factor1*(Var(iLat + 1) - Var(iLat)) - Factor2*(Var(iLat + 2) - Var(iLat - 1)))
-    dVarDown = (Var(iLat) - Var(iLat - 1))*InvFaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock)
-    dVarLimited(iLat) = Limiter_mc(dVarUp, dVarDown)
-
-    do iLat = 1, nLats
-
-      h = InvFaceDist_GDB(iAlt, iLon, iLat + 1, iDirK_, iBlock)*2
-      dVarUp = h*(Factor1*(Var(iLat + 1) - Var(iLat)) - Factor2*(Var(iLat + 2) - Var(iLat - 1)))
-      h = InvFaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock)*2
-      dVarDown = h*(Factor1*(Var(iLat) - Var(iLat - 1)) - Factor2*(Var(iLat + 1) - Var(iLat - 2)))
-
-  !     dVarUp   = (Var(iLat+1) - Var(iLat))   * InvDLatDist_FB(iAlt,iLon,iLat+1,iBlock)
-  !     dVarDown = (Var(iLat)   - Var(iLat-1)) * InvDLatDist_FB(iAlt,iLon,iLat  ,iBlock)
-
-      dVarLimited(iLat) = Limiter_mc(dVarUp, dVarDown)
+    do i = 0, n + 1
+      dVarLimited_G(i) = Limiter_mc(dVar_F(i + 1), dVar_F(i))
     enddo
 
-    iLat = nLats + 1
-    dVarUp = (Var(iLat + 1) - Var(iLat))*InvFaceDist_GDB(iAlt, iLon, iLat + 1, iDirK_, iBlock)
-    h = InvFaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock)*2
-    dVarDown = h*(Factor1*(Var(iLat) - Var(iLat - 1)) - Factor2*(Var(iLat + 1) - Var(iLat - 2)))
-
-    dVarLimited(iLat) = Limiter_mc(dVarUp, dVarDown)
-
-    do iLat = 1, nLats + 1
-      VarLeft(iLat) = Var(iLat - 1) + 0.5*dVarLimited(iLat - 1)*FaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock)
-      VarRight(iLat) = Var(iLat) - 0.5*dVarLimited(iLat)*FaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock)
+    do i = 1, n + 1
+      VarLeft_F(i) = Var_G(i - 1) + 0.5*dVarLimited_G(i - 1)*Dist_F(i)
+      VarRight_F(i) = Var_G(i) - 0.5*dVarLimited_G(i)*Dist_F(i)
     enddo
 
-  end subroutine calc_facevalues_lats
-
-  !============================================================================
-
-  subroutine calc_facevalues_lons(iLat, iAlt, iBlock, Var, VarLeft, VarRight)
-
-    real, intent(in)    :: Var(-1:nLons + 2)
-    integer, intent(in) :: iLat, iAlt, iBlock
-    real, intent(out)   :: VarLeft(1:nLons + 1), VarRight(1:nLons + 1)
-
-    real :: dVarUp, dVarDown, dVarLimited(0:nLons + 1)
-    real, parameter :: Factor1 = 0.6250000 ! 15/24
-    real, parameter :: Factor2 = 0.0416667 !  1/24
-    real :: h
-
-    integer :: iLon
-
-    iLon = 0
-
-    h = InvFaceDist_GDB(iAlt, iLon + 1, iLat, iDirJ_, iBlock)*2
-    dVarUp = h*(Factor1*(Var(iLon + 1) - Var(iLon)) - Factor2*(Var(iLon + 2) - Var(iLon - 1)))
-    dVarDown = (Var(iLon) - Var(iLon - 1))*InvFaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)
-    dVarLimited(iLon) = Limiter_mc(dVarUp, dVarDown)
-
-    do iLon = 1, nLons
-      h = InvFaceDist_GDB(iAlt, iLon + 1, iLat, iDirJ_, iBlock)*2
-      dVarUp = h*(Factor1*(Var(iLon + 1) - Var(iLon)) - Factor2*(Var(iLon + 2) - Var(iLon - 1)))
-      h = InvFaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)*2
-      dVarDown = h*(Factor1*(Var(iLon) - Var(iLon - 1)) - Factor2*(Var(iLon + 1) - Var(iLon - 2)))
-  !     dVarUp   = (Var(iLon+1) - Var(iLon))  *InvDLonDist_FB(iAlt,iLon+1,iLat,iBlock)
-  !     dVarDown = (Var(iLon)   - Var(iLon-1))*InvDLonDist_FB(iAlt,iLon  ,iLat,iBlock)
-      dVarLimited(iLon) = Limiter_mc(dVarUp, dVarDown)
-    enddo
-
-    iLon = nLons + 1
-
-    dVarUp = (Var(iLon + 1) - Var(iLon))*InvFaceDist_GDB(iAlt, iLon + 1, iLat, iDirJ_, iBlock)
-    h = InvFaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)*2
-    dVarDown = h*(Factor1*(Var(iLon) - Var(iLon - 1)) - Factor2*(Var(iLon + 1) - Var(iLon - 2)))
-    dVarLimited(iLon) = Limiter_mc(dVarUp, dVarDown)
-
-    do iLon = 1, nLons + 1
-      VarLeft(iLon) = Var(iLon - 1) + 0.5*dVarLimited(iLon - 1)*FaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)
-      VarRight(iLon) = Var(iLon) - 0.5*dVarLimited(iLon)*FaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)
-    enddo
-
-  end subroutine calc_facevalues_lons
+  end subroutine calc_facevalues
   !============================================================================
   subroutine horiz_field_conduction(iBlock, Lambda_G, Temp_G, QExpl_C, QDiag_C)
 
@@ -510,9 +323,10 @@ contains
     ! that the corner ghost cells are not used (on the cubed sphere they are
     ! only first order). A face value must be third order there: a second
     ! order error on one face only is not cancelled by the next face and
-    ! makes the divergence first order (as a linear extrapolation does). Everything comes from the per-cell metric: the same code runs
-    ! on rlonlat and on the cubed sphere, with no pole limit. Lambda inside
-    ! the divergence gives the terms in grad(Lambda).
+    ! makes the divergence first order (as a linear extrapolation does).
+    ! Everything comes from the per-cell metric: the same code runs on rlonlat
+    ! and on the cubed sphere, with no pole limit. Lambda inside the
+    ! divergence gives the terms in grad(Lambda).
     !
     ! For the point-implicit solve Q = QExpl - QDiag*T(center): QDiag >= 0
     ! is the coefficient of the center cell in the differences across the
@@ -614,11 +428,9 @@ contains
       enddo; enddo
 
       do k = 1, nLats; do j = 1, nLons
-        ! The cell area: lengths times the sine of the angle of the grid lines
         Area = CellLength_GDB(iAlt, j, k, iDirJ_, iBlock) &
                *CellLength_GDB(iAlt, j, k, iDirK_, iBlock) &
-               /abs(DirToEN_DDGB(1, 1, j, k, iBlock)*DirToEN_DDGB(2, 2, j, k, iBlock) &
-                    - DirToEN_DDGB(1, 2, j, k, iBlock)*DirToEN_DDGB(2, 1, j, k, iBlock))
+               /inv_sin_grid_angle(j, k, iBlock)
         Flux = FluxJ_F(j + 1, k) - FluxJ_F(j, k) + FluxK_F(j, k + 1) - FluxK_F(j, k)
         Diag = DiagJ_F(j + 1, k) + DiagJ_F(j, k) + DiagK_F(j, k + 1) + DiagK_F(j, k)
         QDiag_C(iAlt, j, k) = Diag/Area

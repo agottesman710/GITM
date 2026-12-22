@@ -9,7 +9,7 @@ module ModEUV
 
   implicit none
 
-  ! Stage A layout: 3D arrays are (alt, lon, lat, [n,] iBlock), 2D arrays are
+  ! 3D arrays are (alt, lon, lat, [n,] iBlock), 2D arrays are
   ! (lon, lat, iBlock). All are allocated in init_mod_euv with nBlocksMax.
 
   ! (nAlts, nLons, nLats, nBlocksMax)
@@ -1566,51 +1566,28 @@ contains
   subroutine init_mod_euv
 
     if (allocated(HeatingEfficiency_CB)) RETURN
-    allocate(HeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax))
-    allocate(eHeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EuvIonRate(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EuvTotal(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax))
-    EuvIonRateS = 0.0
-    allocate(EuvDissRateS(nAlts, nLons, nLats, nSpeciesTotal, nBlocksMax))
-    EuvDissRateS = 0.0
+    allocate(HeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(eHeatingEfficiency_CB(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EuvIonRate(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EuvTotal(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax), source=0.0)
+    allocate(EuvDissRateS(nAlts, nLons, nLats, nSpeciesTotal, nBlocksMax), source=0.0)
     allocate(Chapman(nAlts, nLons, nLats, nSpecies, nBlocksMax))
     Chapman = ChapmanShadow
-    allocate(CO2_Abs_Fac(nAlts, nLons, nLats, Num_Wavelengths_High, nBlocksMax))
-    allocate(nEuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax))
-    nEuvIonRateS = 0.0
-    allocate(nighteuvflux(Num_NightWaveLens, nLons, nLats, nBlocksMax))
-    allocate(CH4PERateS(nAlts, nLons, nLats, 11, nBlocksMax))
-    allocate(N2PERateS(nAlts, nLons, nLats, 3, nBlocksMax))
-    allocate(O2PERateS(nAlts, nLons, nLats, 3, nBlocksMax))
-    allocate(OPERateS(nAlts, nLons, nLats, 3, nBlocksMax))
+    allocate(CO2_Abs_Fac(nAlts, nLons, nLats, Num_Wavelengths_High, nBlocksMax), source=0.0)
+    allocate(nEuvIonRateS(nAlts, nLons, nLats, nIons, nBlocksMax), source=0.0)
+    allocate(nighteuvflux(Num_NightWaveLens, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(CH4PERateS(nAlts, nLons, nLats, 11, nBlocksMax), source=0.0)
+    allocate(N2PERateS(nAlts, nLons, nLats, 3, nBlocksMax), source=0.0)
+    allocate(O2PERateS(nAlts, nLons, nLats, 3, nBlocksMax), source=0.0)
+    allocate(OPERateS(nAlts, nLons, nLats, 3, nBlocksMax), source=0.0)
 
-    ! Formerly static arrays (zero-initialized, as static storage was):
-    allocate(xSolar(nAlts, nLons, nLats, nBlocksMax))
-    xSolar = 0.0
-    allocate(ySolar(nAlts, nLons, nLats, nBlocksMax))
-    ySolar = 0.0
-    allocate(Sza(nLons, nLats, nBlocksMax))
-    Sza = 0.0
-    allocate(cosSza(nLons, nLats, nBlocksMax))
-    cosSza = 0.0
-    allocate(sinSza(nLons, nLats, nBlocksMax))
-    sinSza = 0.0
-    allocate(AveCosSza(nLons, nLats, nBlocksMax))
-    AveCosSza = 0.0
-
-    ! Zero-initialize every array that has no explicit initial value, so that
-    ! unused blocks (iBlock > nBlocks) hold defined values:
-    HeatingEfficiency_CB = 0.0
-    eHeatingEfficiency_CB = 0.0
-    EuvIonRate = 0.0
-    EuvTotal = 0.0
-    CO2_Abs_Fac = 0.0
-    nighteuvflux = 0.0
-    CH4PERateS = 0.0
-    N2PERateS = 0.0
-    O2PERateS = 0.0
-    OPERateS = 0.0
+    allocate(xSolar(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ySolar(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(Sza(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(cosSza(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(sinSza(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(AveCosSza(nLons, nLats, nBlocksMax), source=0.0)
 
   end subroutine init_mod_euv
   !=========================================================================

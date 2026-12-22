@@ -238,7 +238,7 @@ subroutine calc_rates(iBlock)
 !---- KM=((PO*3.9)+(PN2*3.42))*TT*1.E-06 +(PCO*COKM)+(PCO2*CO2KM)
 !---- KT=((PO*75.9)+(PN2*56.))*TT +(PCO*COKT)+(PCO2*CO2KT)
 ! -------------------------------------------------------------------------------
-  ! Loop order lon/lat/alt KEPT (Stage A): crn and prco are only set for some
+  ! Keep the loop order lon, lat, alt: crn and prco are only set for some
   ! temperature ranges and otherwise carry over from the previous point.
   do iLon = -1, nLons + 2
     do iLat = -1, nLats + 2

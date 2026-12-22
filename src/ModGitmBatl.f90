@@ -36,6 +36,7 @@ module ModGitmBatl
   public :: iblock_file_order   ! position of a block in a combined output file
   public :: write_grid_summary  ! one line: blocks, blocks per level and rank
   public :: sync_subsolar       ! subsolar point of the processors with blocks
+  public :: is_stretched_grid   ! latitude stretching (#STRETCH, #NEWSTRETCH)
 
   ! The lowest ranked processor that has a used block. It writes the output
   ! headers, and it provides the values that all blocks share to the
@@ -59,21 +60,25 @@ module ModGitmBatl
   real, allocatable :: State_VGB(:, :, :, :, :)
 
 contains
+  !============================================================================
+  logical function is_stretched_grid()
 
+    use ModInputs, only: StretchingPercentage, NewStretchedGrid
+    !--------------------------------------------------------------------------
+    is_stretched_grid = StretchingPercentage > 0.0 .or. NewStretchedGrid
+
+  end function is_stretched_grid
   !============================================================================
   subroutine init_gitm_batl
 
     use UABATL_lib, only: init_mpi, init_batl, init_grid_batl, &
                           set_amr_criteria, nInitialAmrLevel, nNodeUsed, &
                           read_tree_file, nDim, nLevelMax
-    use ModInputs, only: Is1D
-    use ModInputs, only: DoRestart, restartInDir, UseTopography
+    use ModInputs, only: Is1D, IsFullSphere, nBlocksLon, nBlocksLat, &
+                         LatStart, LatEnd, AltMin, DoRestart, restartInDir, &
+                         UseTopography, UseHmeTides
     use ModGITM, only: iCommGITM, iProc, nProcs
-    use ModInputs, only: nBlocksLon, nBlocksLat, IsFullSphere, &
-                         LatStart, LatEnd
     use ModPlanet, only: RBody
-    use ModInputs, only: AltMin, StretchingPercentage, NewStretchedGrid
-    use ModInputs, only: UseHmeTides
     use ModConstants, only: pi
     use ModGitmGeometry, only: IsLonLatGrid, UseGenericOps, nRootPanel
 
@@ -82,9 +87,9 @@ contains
     real :: CoordMin_D(3), CoordMax_D(3)
     logical :: IsPeriodic_D(3)
     integer :: nRoot_D(3)
+    character(len=12) :: TypeGeometry
     character(len=*), parameter :: NameSub = 'init_gitm_batl'
     !--------------------------------------------------------------------------
-
     if (.not. IsLonLatGrid) then
       ! Cubed sphere (#GRIDCUBE): what is written only for rows of constant
       ! latitude cannot run
@@ -93,23 +98,18 @@ contains
         ': #GRIDCUBE needs square blocks, nLons = nLats (Config.pl -g)')
       if (.not. UseGenericOps) call stop_gitm(NameSub// &
         ': #GRIDCUBE needs #GEOMETRYOPS generic')
-      if (StretchingPercentage > 0.0 .or. NewStretchedGrid) &
+      if (is_stretched_grid()) &
         call stop_gitm(NameSub//': #STRETCH cannot be used with #GRIDCUBE')
       if (UseHmeTides) call stop_gitm(NameSub// &
         ': the HME tides cannot be used with #GRIDCUBE')
-    endif
 
-    if (.not. IsLonLatGrid) then
       ! The panel angle Eta is the latitude-like coordinate of the blocks
       LatMin = -pi/4.0
       LatMax = pi/4.0
-    elseif (Is1D) then
-      ! One column: BATL is 1D along altitude (nJ = nK = 1) with one root
-      ! block. set_block_coord puts the column at LatStart, LonStart; the
-      ! BATL longitude and latitude ranges below are only placeholders.
-      LatMin = -pi/2.0
-      LatMax = pi/2.0
-    elseif (IsFullSphere) then
+    elseif (Is1D .or. IsFullSphere) then
+      ! 1D: BATL is 1D along altitude (nJ = nK = 1) with one root block, and
+      ! set_block_coord puts the column at LatStart, LonStart; the longitude
+      ! and latitude ranges are only placeholders.
       LatMin = -pi/2.0
       LatMax = pi/2.0
     else
@@ -151,35 +151,29 @@ contains
     ! GITM computes its own altitude grid and metrics. In 1D (nDim = 1) only
     ! the first (altitude) element of each array is used.
     CoordMin_D = [RBody + AltMin, 0.0, LatMin]
-    CoordMax_D = [RBody + AltMin + 5000.0, 2*pi, LatMax]
-    IsPeriodic_D = [.false., .true., .false.]
-    nRoot_D = [1, nBlocksLon, nBlocksLat]
     if (IsLonLatGrid) then
-      call init_batl( &
-        CoordMinIn_D=CoordMin_D(1:nDim), &
-        CoordMaxIn_D=CoordMax_D(1:nDim), &
-        MaxBlockIn=nBlocksMax, &
-        TypeGeometryIn='rlonlat', &
-        IsPeriodicIn_D=IsPeriodic_D(1:nDim), &
-        nRootIn_D=nRoot_D(1:nDim), &
-        UseDegreeIn=.false., &
-        UseUniformAxisIn=.true.)
+      TypeGeometry = 'rlonlat'
+      CoordMax_D = [RBody + AltMin + 5000.0, 2*pi, LatMax]
+      IsPeriodic_D = [.false., .true., .false.]
+      nRoot_D = [1, nBlocksLon, nBlocksLat]
     else
       ! The 6 panels side by side along J (BATL's srcUABATL/cube patch):
       ! nRootPanel x nRootPanel root blocks per panel. The panel edges
       ! connect inside BATL, so no direction is periodic.
-      CoordMax_D(2) = 3*pi
+      TypeGeometry = 'cubedsphere6'
+      CoordMax_D = [RBody + AltMin + 5000.0, 3*pi, LatMax]
       IsPeriodic_D = .false.
       nRoot_D = [1, 6*nRootPanel, nRootPanel]
-      call init_batl( &
-        CoordMinIn_D=CoordMin_D, &
-        CoordMaxIn_D=CoordMax_D, &
-        MaxBlockIn=nBlocksMax, &
-        TypeGeometryIn='cubedsphere6', &
-        IsPeriodicIn_D=IsPeriodic_D, &
-        nRootIn_D=nRoot_D, &
-        UseDegreeIn=.false.)
     endif
+    call init_batl( &
+      CoordMinIn_D=CoordMin_D(1:nDim), &
+      CoordMaxIn_D=CoordMax_D(1:nDim), &
+      MaxBlockIn=nBlocksMax, &
+      TypeGeometryIn=TypeGeometry, &
+      IsPeriodicIn_D=IsPeriodic_D(1:nDim), &
+      nRootIn_D=nRoot_D(1:nDim), &
+      UseDegreeIn=.false., &
+      UseUniformAxisIn=IsLonLatGrid)
 
     ! A restart continues on the grid that was saved with it (tree.rst,
     ! written by write_restart). Restart files without a tree (develop and
@@ -203,8 +197,7 @@ contains
       ! '#GRIDLEVEL n initial'). The state is initialized afterwards.
       ! Refined blocks have uniform latitude cells (set_block_coord), so a
       ! stretched grid (#STRETCH) cannot be refined consistently.
-      if (nInitialAmrLevel > 0 .and. &
-          (StretchingPercentage > 0.0 .or. NewStretchedGrid)) &
+      if (nInitialAmrLevel > 0 .and. is_stretched_grid()) &
         call stop_gitm(NameSub//': #STRETCH cannot be used with grid refinement')
 
       do iLevel = 1, nInitialAmrLevel
@@ -218,7 +211,7 @@ contains
 
     ! Any refined tree (initial refinement or a refined restart tree) has
     ! uniform latitude cells in its refined blocks: refuse #STRETCH.
-    if (nLevelMax > 0 .and. (StretchingPercentage > 0.0 .or. NewStretchedGrid)) &
+    if (nLevelMax > 0 .and. is_stretched_grid()) &
       call stop_gitm(NameSub//': #STRETCH cannot be used with a refined grid')
 
     ! BATL refines a block into halves: an odd block size cannot be refined
@@ -259,8 +252,8 @@ contains
 
     integer :: iNode, iLevel, nBlockProc, nBlockMin, nBlockMax, iError
     integer :: nBlockLevel_I(0:nLevelMax)
-    character(len=20) :: String
     character(len=500) :: StringLine
+    character(len=40) :: StringMinMax
     !--------------------------------------------------------------------------
     ! Fewest and most blocks on a processor
     nBlockProc = count(.not. Unused_B(1:nBlocks))
@@ -279,17 +272,11 @@ contains
         nBlockLevel_I(iLevel) = nBlockLevel_I(iLevel) + 1
     enddo
 
-    write(String, '(i7)') nNodeUsed
-    StringLine = 'GITM AMR: '//trim(NameWhen)//': blocks='// &
-      trim(adjustl(String))//' per level='
-    do iLevel = 0, nLevelMax
-      write(String, '(i7)') nBlockLevel_I(iLevel)
-      StringLine = trim(StringLine)//' '//adjustl(String)
-    enddo
-    write(String, '(i7)') nBlockMin
-    StringLine = trim(StringLine)//'; per proc min,max='//adjustl(String)
-    write(String, '(i7)') nBlockMax
-    StringLine = trim(StringLine)//','//adjustl(String)
+    write(StringLine, '(3a,i0,a,*(1x,i0))') 'GITM AMR: ', trim(NameWhen), &
+      ': blocks=', nNodeUsed, ' per level=', nBlockLevel_I
+    write(StringMinMax, '(2(a,i0))') &
+      '; per proc min,max=', nBlockMin, ',', nBlockMax
+    StringLine = trim(StringLine)//StringMinMax
     if (present(StringExtra)) StringLine = trim(StringLine)//'; '//StringExtra
     write(*, '(a)') trim(StringLine)
 
@@ -323,7 +310,7 @@ contains
                        iCommGITM, iError)
     do iBlock = 1, nBlocks
       if (Unused_B(iBlock)) cycle
-      call set_block_coord(iBlock, LatMin, LatMax)
+      call set_block_coord(iBlock)
       call set_block_faces(iBlock)
     enddo
 
@@ -360,15 +347,14 @@ contains
     ! (2k, 2n), so neighbors at different levels agree exactly.
 
     use UABATL_lib, only: iTree_IA, iNode_B, Level_, Coord2_, Coord3_
-    use ModInputs, only: nBlocksLon, nBlocksLat, Is1D, LonStart, LonEnd, &
-                         StretchingPercentage, NewStretchedGrid
+    use ModInputs, only: nBlocksLon, nBlocksLat, Is1D, LonStart, LonEnd
     use ModConstants, only: pi
     use ModGitmGeometry, only: IsLonLatGrid
 
     integer, intent(in) :: iBlock
 
     integer :: iNode, iLon, iLat, nLonAll, nLatAll
-    real :: Lout
+    real :: Lout, LonMin, LonRange
     !--------------------------------------------------------------------------
     LonFace_IB(:, iBlock) = [-huge(1.0), huge(1.0)]
     LatFace_IB(:, iBlock) = [-huge(1.0), huge(1.0)]
@@ -380,23 +366,24 @@ contains
     nLonAll = nBlocksLon*2**iTree_IA(Level_, iNode)
     nLatAll = nBlocksLat*2**iTree_IA(Level_, iNode)
 
+    LonMin = 0.0
     if (.not. IsLonLatGrid) then
       ! Cubed sphere: faces in the generalized coordinate J (6 panels of
       ! width pi/2). lonlat_to_coord keeps points strictly inside their
       ! panel, so a face on a panel edge is never ambiguous.
-      if (iLon > 1) LonFace_IB(1, iBlock) = real(iLon - 1)*(3*pi)/real(nLonAll)
-      if (iLon < nLonAll) LonFace_IB(2, iBlock) = real(iLon)*(3*pi)/real(nLonAll)
+      LonRange = 3*pi
     elseif (LonStart /= LonEnd) then
-      if (iLon > 1) LonFace_IB(1, iBlock) = &
-        LonStart + real(iLon - 1)*(LonEnd - LonStart)/real(nLonAll)
-      if (iLon < nLonAll) LonFace_IB(2, iBlock) = &
-        LonStart + real(iLon)*(LonEnd - LonStart)/real(nLonAll)
+      LonMin = LonStart
+      LonRange = LonEnd - LonStart
     else
-      if (iLon > 1) LonFace_IB(1, iBlock) = real(iLon - 1)*(2*pi)/real(nLonAll)
-      if (iLon < nLonAll) LonFace_IB(2, iBlock) = real(iLon)*(2*pi)/real(nLonAll)
+      LonRange = 2*pi
     endif
+    if (iLon > 1) LonFace_IB(1, iBlock) = &
+      LonMin + real(iLon - 1)*LonRange/real(nLonAll)
+    if (iLon < nLonAll) LonFace_IB(2, iBlock) = &
+      LonMin + real(iLon)*LonRange/real(nLonAll)
 
-    if (StretchingPercentage > 0.0 .or. NewStretchedGrid) then
+    if (is_stretched_grid()) then
       ! Stretched root blocks (never refined, see init_gitm_batl)
       if (iLat > 1) then
         call stretch_grid(real(iLat - 1)/real(nLatAll), Lout)
@@ -415,14 +402,13 @@ contains
 
   end subroutine set_block_faces
   !============================================================================
-  subroutine set_block_coord(iBlock, LatMin, LatMax)
+  subroutine set_block_coord(iBlock)
 
     ! The generalized coordinates CoordJ_GB(-1:nLons+2, iBlock) (longitude)
     ! and CoordK_GB(-1:nLats+2, iBlock) (latitude) of the cell centers, ghost
     ! cells included, then the position of every cell (set_cell_coord).
-    ! For root blocks this repeats the arithmetic of the old srcSphereAB grid
-    ! (AB_SPH_get_xyztp) operation by operation, so an unrefined BATL grid
-    ! has bit-identical coordinates.
+    ! For root blocks this repeats the arithmetic of GITM's original grid
+    ! operation by operation, so an unrefined grid has identical coordinates.
 
     use UABATL_lib, only: iTree_IA, iNode_B, Level_, Coord2_, Coord3_
     use UABATL_tree, only: cube_node_panel
@@ -433,10 +419,7 @@ contains
     use ModConstants, only: pi
 
     integer, intent(in) :: iBlock
-    real, intent(in) :: LatMin, LatMax
 
-    ! same value as the private pi of srcSphereAB/AB_SPH_module.f90
-    real, parameter :: PiAB = 3.141592653589793
     integer, parameter :: nGc = 2
 
     integer :: iNode, iLonRoot, iLatRoot, i, j, iCell, nCellLon, nCellLat
@@ -490,7 +473,7 @@ contains
       iLonRoot = iTree_IA(Coord2_, iNode)
       iLatRoot = iTree_IA(Coord3_, iNode)
 
-      PhiBlkWidth = 2*PiAB/nBlocksLon
+      PhiBlkWidth = 2*pi/nBlocksLon
       PhiCellWidth = PhiBlkWidth/nLons
       PhiGcWidth = nGc*PhiCellWidth
       LatBlkWidth = 1.0/nBlocksLat
@@ -519,7 +502,7 @@ contains
       ! it (e.g. 4x4 roots vs 2x2 roots refined once).
       nCellLon = nBlocksLon*nLons*2**iTree_IA(Level_, iNode)
       nCellLat = nBlocksLat*nLats*2**iTree_IA(Level_, iNode)
-      PhiCellWidth = 2*PiAB/nCellLon
+      PhiCellWidth = 2*pi/nCellLon
       LatCellWidth = (LatMax - LatMin)/nCellLat
       do j = 1 - nGc, nLons + nGc
         iCell = (iTree_IA(Coord2_, iNode) - 1)*nLons + j
@@ -549,8 +532,7 @@ contains
   integer function iblock_global(iBlock)
 
     ! Global block number used in output and restart file names.
-    ! For the root blocks this equals the old srcSphereAB numbering
-    ! (longitude index fastest, 1-based).
+    ! For the root blocks: longitude index fastest, 1-based.
 
     use UABATL_lib, only: iNode_B
 
@@ -562,16 +544,15 @@ contains
   !============================================================================
   subroutine gitm_message_pass
 
-    ! Fill the horizontal ghost cells of the state variables that the old
-    ! srcSphereAB exchange passed (altitudes 1:nAlts only), using BATL.
+    ! Fill the horizontal ghost cells of the state variables, for altitudes
+    ! 1:nAlts only, using BATL.
     ! Pole vector flips and sanity checks stay in exchange_messages_sphere.
 
     use UABATL_lib, only: message_pass_cell, MaxBlock, &
                           MinI, MaxI, MinJ, MaxJ, MinK, MaxK
     use ModSizeGitm, only: nBlocks, Unused_B
-    use ModPlanet, only: nSpecies, nIons
+    use ModPlanet, only: nSpecies, nIons, NonMagnetic
     use ModInputs, only: UseIonAdvection, iDebugLevel
-    use ModPlanet, only: NonMagnetic
     use ModGITM, only: iCommGITM, iProc
     use ModMpi
 
@@ -690,7 +671,7 @@ contains
                          IDensityS, IVelocity, IVelocityPar
 
       integer, intent(in) :: iBlock
-      integer :: i, j, k, iVar, iSpecies
+      integer :: i, j, k, iVar
       !------------------------------------------------------------------------
       do k = MinK, MaxK; do j = MinJ, MaxJ; do i = MinI, MaxI
         iVar = 1
@@ -698,25 +679,19 @@ contains
         State_VGB(iVar + 1:iVar + 3, i, j, k, iBlock) = &
           Velocity(i, j, k, 1:3, iBlock)
         iVar = iVar + 3
-        do iSpecies = 1, nSpecies
-          State_VGB(iVar + iSpecies, i, j, k, iBlock) = &
-            VerticalVelocity(i, j, k, iSpecies, iBlock)
-        enddo
+        State_VGB(iVar + 1:iVar + nSpecies, i, j, k, iBlock) = &
+          VerticalVelocity(i, j, k, 1:nSpecies, iBlock)
         iVar = iVar + nSpecies
-        do iSpecies = 1, nSpecies
-          State_VGB(iVar + iSpecies, i, j, k, iBlock) = &
-            NDensityS(i, j, k, iSpecies, iBlock)
-        enddo
+        State_VGB(iVar + 1:iVar + nSpecies, i, j, k, iBlock) = &
+          NDensityS(i, j, k, 1:nSpecies, iBlock)
         iVar = iVar + nSpecies
         State_VGB(iVar + 1, i, j, k, iBlock) = Temperature(i, j, k, iBlock)
         State_VGB(iVar + 2, i, j, k, iBlock) = ITemperature(i, j, k, iBlock)
         State_VGB(iVar + 3, i, j, k, iBlock) = eTemperature(i, j, k, iBlock)
         iVar = iVar + 3
         if (UseIonAdvection) then
-          do iSpecies = 1, nIons
-            State_VGB(iVar + iSpecies, i, j, k, iBlock) = &
-              IDensityS(i, j, k, iSpecies, iBlock)
-          enddo
+          State_VGB(iVar + 1:iVar + nIons, i, j, k, iBlock) = &
+            IDensityS(i, j, k, 1:nIons, iBlock)
           iVar = iVar + nIons
           if (NonMagnetic) then
             State_VGB(iVar + 1:iVar + 3, i, j, k, iBlock) = &
@@ -733,14 +708,14 @@ contains
     subroutine unpack_block(iBlock)
 
       ! Copy back the horizontal ghost cells (and the corners) for
-      ! altitudes 1:nAlts, as the srcSphereAB exchange did.
+      ! altitudes 1:nAlts.
 
       use ModGITM, only: Rho, Velocity, VerticalVelocity, NDensityS, &
                          Temperature, ITemperature, eTemperature, &
                          IDensityS, IVelocity, IVelocityPar
 
       integer, intent(in) :: iBlock
-      integer :: i, j, k, iVar, iSpecies
+      integer :: i, j, k, iVar
       !------------------------------------------------------------------------
       do k = MinK, MaxK; do j = MinJ, MaxJ
         ! physical cells are unchanged by the message pass
@@ -751,25 +726,19 @@ contains
           Velocity(i, j, k, 1:3, iBlock) = &
             State_VGB(iVar + 1:iVar + 3, i, j, k, iBlock)
           iVar = iVar + 3
-          do iSpecies = 1, nSpecies
-            VerticalVelocity(i, j, k, iSpecies, iBlock) = &
-              State_VGB(iVar + iSpecies, i, j, k, iBlock)
-          enddo
+          VerticalVelocity(i, j, k, 1:nSpecies, iBlock) = &
+            State_VGB(iVar + 1:iVar + nSpecies, i, j, k, iBlock)
           iVar = iVar + nSpecies
-          do iSpecies = 1, nSpecies
-            NDensityS(i, j, k, iSpecies, iBlock) = &
-              State_VGB(iVar + iSpecies, i, j, k, iBlock)
-          enddo
+          NDensityS(i, j, k, 1:nSpecies, iBlock) = &
+            State_VGB(iVar + 1:iVar + nSpecies, i, j, k, iBlock)
           iVar = iVar + nSpecies
           Temperature(i, j, k, iBlock) = State_VGB(iVar + 1, i, j, k, iBlock)
           ITemperature(i, j, k, iBlock) = State_VGB(iVar + 2, i, j, k, iBlock)
           eTemperature(i, j, k, iBlock) = State_VGB(iVar + 3, i, j, k, iBlock)
           iVar = iVar + 3
           if (UseIonAdvection) then
-            do iSpecies = 1, nIons
-              IDensityS(i, j, k, iSpecies, iBlock) = &
-                State_VGB(iVar + iSpecies, i, j, k, iBlock)
-            enddo
+            IDensityS(i, j, k, 1:nIons, iBlock) = &
+              State_VGB(iVar + 1:iVar + nIons, i, j, k, iBlock)
             iVar = iVar + nIons
             if (NonMagnetic) then
               IVelocity(i, j, k, 1:3, iBlock) = &
@@ -815,8 +784,7 @@ contains
                           iNode_B, DiLevelNei_IIIB
     use UABATL_tree, only: cube_node_panel
     use ModSizeGitm, only: nBlocks, Unused_B
-    use ModGitmGeometry, only: IsLonLatGrid, CoordJ_GB, CoordK_GB, &
-                               iPanel_B, cube_xi
+    use ModGitmGeometry, only: IsLonLatGrid, CoordJ_GB, CoordK_GB, cube_xi
 
     integer, intent(in) :: nVar
     real, intent(inout) :: State_VGB(nVar, MinI:MaxI, MinJ:MaxJ, MinK:MaxK, &

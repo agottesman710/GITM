@@ -104,7 +104,7 @@ contains
 
     integer:: iBlock, iNode, j, k, jNode, Dj, Dk, iPanel, jOff, kOff, n
     integer:: jPanel, jOffNei, kOffNei, nNei
-    integer:: iNodeNei_III(0:3,0:3,0:3)
+    integer:: iNodeNei_III(0:3,0:3,0:3), DiLevelNei_III(-1:1,-1:1,-1:1)
     logical:: IsCorner
     !--------------------------------------------------------------------------
     do iBlock = 1, nBlock
@@ -136,28 +136,13 @@ contains
                call error('level change across a panel edge (face)')
           if(DiLevelNei_IIIB(0,Dj,Dk,iBlock) /= 0) CYCLE
           ! The neighbor must list this node back (in some direction)
-          call neighbors_of(jNode, iNodeNei_III)
+          call cube_neighbor(jNode, iNodeNei_III, DiLevelNei_III)
           if(.not.any(iNodeNei_III == iNode)) &
                call error('neighbor relation is not symmetric')
        end do; end do
     end do
 
   end subroutine check_neighbors
-  !============================================================================
-  subroutine neighbors_of(iNode, iNodeNei_III)
-
-    ! All neighbor nodes of any node (local or not), from the tree
-
-    integer, intent(in):: iNode
-    integer, intent(out):: iNodeNei_III(0:3,0:3,0:3)
-
-    integer:: DiLevelNei_III(-1:1,-1:1,-1:1)
-    !--------------------------------------------------------------------------
-    DiLevelNei_III = 0
-    iNodeNei_III = -1
-    call cube_neighbor(iNode, iNodeNei_III, DiLevelNei_III)
-
-  end subroutine neighbors_of
   !============================================================================
   subroutine check_pass
 

@@ -78,7 +78,7 @@ module ModRates
 
   integer, parameter  :: nRrTempDep = 23
 
-  ! Stage A: (nAlts, nLons, nLats, nRrTempInd, nBlocksMax), see init_mod_rates
+  ! (nAlts, nLons, nLats, nRrTempInd, nBlocksMax), see init_mod_rates
   real, allocatable :: RrTempDep(:, :, :, :, :)
 
 !    Collision Frequencies
@@ -89,7 +89,7 @@ module ModRates
 
   integer, parameter  :: nCf = 3
 
-  ! Stage A: (nAlts, nLons, nLats, nRrTempInd, nBlocksMax), see init_mod_rates
+  ! (nAlts, nLons, nLats, nRrTempInd, nBlocksMax), see init_mod_rates
   real, allocatable :: Cf(:, :, :, :, :)
 
 contains
@@ -148,10 +148,8 @@ contains
     ! storage was). Called from init_grid.
 
     if (allocated(RrTempDep)) RETURN
-    allocate(RrTempDep(nAlts, nLons, nLats, nRrTempInd, nBlocksMax))
-    RrTempDep = 0.0
-    allocate(Cf(nAlts, nLons, nLats, nRrTempInd, nBlocksMax))
-    Cf = 0.0
+    allocate(RrTempDep(nAlts, nLons, nLats, nRrTempInd, nBlocksMax), source=0.0)
+    allocate(Cf(nAlts, nLons, nLats, nRrTempInd, nBlocksMax), source=0.0)
 
   end subroutine init_mod_rates
   !=========================================================================

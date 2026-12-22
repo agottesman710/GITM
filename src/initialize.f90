@@ -21,7 +21,6 @@ subroutine initialize_gitm(TimeIn)
 
   implicit none
 
-
   real(Real8_), intent(in) :: TimeIn
   integer :: iLat, iAlt, iBlock, iSpecies, iLon, iError, nAltsMean, iilon, iilat, iDir
 
@@ -35,7 +34,6 @@ subroutine initialize_gitm(TimeIn)
   real :: TempUnit_const, t, h, meanaltzero, altdiff, dAlt
 
   logical :: IsThere, IsOk, IsDone, IsFirstTime = .true.
-
 
   ! These are for setting initial conditions from a GITM run:
   character(len=nGitmVarCharLength), allocatable :: vars(:)

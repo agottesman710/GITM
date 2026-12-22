@@ -13,15 +13,14 @@ subroutine calc_timestep_horizontal
   use ModInputs
   use ModTime
   use ModMpi
-  use ModGitmGeometry, only: iDirJ_, iDirK_, CellLength_GDB, &
-                             UseGenericOps, FaceNormal_DDGB
+  use ModGitmGeometry, only: iDirJ_, iDirK_, CellLength_GDB, FaceNormal_DDGB
   implicit none
 
   logical :: DoWarning = .true.
 
   real :: DtCond, DtLocal, DtHorizontal, DtEnd
 
-  real :: cSound_H, cIonJ, cIonK
+  real :: cSound_H
 
   integer :: iBlock, iError, iLat, iLon, iAlt
 
@@ -40,26 +39,11 @@ subroutine calc_timestep_horizontal
           cSound_H = sqrt(Gamma(iAlt, iLon, iLat, iBlock)* &
                           Temperature(iAlt, iLon, iLat, iBlock))
 
-          if (UseGenericOps) then
-            ! Speed normal to the faces of direction J and K
-            cMax_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = abs( &
-              FaceNormal_DDGB(1, iDirJ_, iLon, iLat, iBlock) &
-              *Velocity(iAlt, iLon, iLat, iEast_, iBlock) &
-              + FaceNormal_DDGB(2, iDirJ_, iLon, iLat, iBlock) &
-              *Velocity(iAlt, iLon, iLat, iNorth_, iBlock)) + cSound_H
-            cMax_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = abs( &
-              FaceNormal_DDGB(1, iDirK_, iLon, iLat, iBlock) &
-              *Velocity(iAlt, iLon, iLat, iEast_, iBlock) &
-              + FaceNormal_DDGB(2, iDirK_, iLon, iLat, iBlock) &
-              *Velocity(iAlt, iLon, iLat, iNorth_, iBlock)) + cSound_H
-          else
-            ! cMax_GDB's direction index: iEast_ = iDirJ_, iNorth_ = iDirK_
-            cMax_GDB(iAlt, iLon, iLat, iNorth_, iBlock) = &
-              abs(Velocity(iAlt, iLon, iLat, iNorth_, iBlock)) + cSound_H
-
-            cMax_GDB(iAlt, iLon, iLat, iEast_, iBlock) = &
-              abs(Velocity(iAlt, iLon, iLat, iEast_, iBlock)) + cSound_H
-          endif
+          ! Speed normal to the faces of direction J and K
+          cMax_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = &
+            abs(normal_velocity(iDirJ_, Velocity)) + cSound_H
+          cMax_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = &
+            abs(normal_velocity(iDirK_, Velocity)) + cSound_H
 
           ! Find stability limit on the time step (physical cells only)
           if (iLon < 1 .or. iLon > nLons .or. &
@@ -71,27 +55,12 @@ subroutine calc_timestep_horizontal
                         cMax_GDB(iAlt, iLon, iLat, iDirK_, iBlock)/ &
                         CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock)))
 
-          if (UseIonAdvection .and. UseGenericOps) then
-            cIonJ = abs(FaceNormal_DDGB(1, iDirJ_, iLon, iLat, iBlock) &
-                        *IVelocity(iAlt, iLon, iLat, iEast_, iBlock) &
-                        + FaceNormal_DDGB(2, iDirJ_, iLon, iLat, iBlock) &
-                        *IVelocity(iAlt, iLon, iLat, iNorth_, iBlock)) + cSound_H
-            cIonK = abs(FaceNormal_DDGB(1, iDirK_, iLon, iLat, iBlock) &
-                        *IVelocity(iAlt, iLon, iLat, iEast_, iBlock) &
-                        + FaceNormal_DDGB(2, iDirK_, iLon, iLat, iBlock) &
-                        *IVelocity(iAlt, iLon, iLat, iNorth_, iBlock)) + cSound_H
+          if (UseIonAdvection) &
             DtLocal = min(DtLocal, Cfl/( &
-                          cIonJ/CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) &
-                          + cIonK/CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock))/2.0)
-          elseif (UseIonAdvection) then
-            DtLocal = min(DtLocal, Cfl/( &
-                          (abs(IVelocity(iAlt, iLon, iLat, iEast_, iBlock)) + &
-                           cSound_H)/ &
+                          (abs(normal_velocity(iDirJ_, IVelocity)) + cSound_H)/ &
                           CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) + &
-                          (abs(IVelocity(iAlt, iLon, iLat, iNorth_, iBlock)) + &
-                           cSound_H)/ &
+                          (abs(normal_velocity(iDirK_, IVelocity)) + cSound_H)/ &
                           CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock))/2.0)
-          endif
 
         enddo
       enddo
@@ -110,6 +79,23 @@ subroutine calc_timestep_horizontal
 
   Dt = min(Dt, DtHorizontal)
 
+contains
+  !============================================================================
+  real function normal_velocity(iDir, Vel_GDB)
+    ! Velocity component normal to the faces of direction iDir in cell
+    ! iAlt, iLon, iLat, iBlock (east or north on the lon-lat grid)
+
+    integer, intent(in) :: iDir
+    real, intent(in) :: Vel_GDB(-1:, -1:, -1:, :, :)
+    !--------------------------------------------------------------------------
+    normal_velocity = &
+      FaceNormal_DDGB(1, iDir, iLon, iLat, iBlock) &
+      *Vel_GDB(iAlt, iLon, iLat, iEast_, iBlock) &
+      + FaceNormal_DDGB(2, iDir, iLon, iLat, iBlock) &
+      *Vel_GDB(iAlt, iLon, iLat, iNorth_, iBlock)
+
+  end function normal_velocity
+  !============================================================================
 end subroutine calc_timestep_horizontal
 
 !==========================================================================

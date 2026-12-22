@@ -1454,7 +1454,7 @@ subroutine set_inputs
           write(*, *) '> 90, respectively, then GITM does a whole'
           write(*, *) 'sphere.  If not, it models between the two.'
           write(*, *) 'If you want to do 1-D, configure with nLons=1, nLats=1'
-          write(*, *) '(Config.pl -g=1,1,50,1), then recompile, then set LatStart'
+          write(*, *) '(Config.pl -g=1,1,50), then recompile, then set LatStart'
           write(*, *) 'and LonStart to the point on the Globe you want'
           write(*, *) 'to model.'
           write(*, *) '#GRID'

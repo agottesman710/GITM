@@ -289,7 +289,7 @@ module ModPlanet
   integer, parameter:: nDustLinesMax = 400, nDustPointsMax = 200, nDustLatsMax = 50, nDustTimesMax = 20
   integer :: nDustTimes, nConrathTimes, nDustLats, nDustLons, nDustAlts = 1
   real, dimension(nDustLinesMax) :: TimeDust, TimeConrath
-  ! Stage A: normalized to (nDust, lon, lat, block) (was (nDust, lat, lon, block))
+  ! (nDust, lon, lat, block)
   real, dimension(nDustLinesMax, nLons, nLats, nBlocksMax) :: HorizontalDustProfile
   real, dimension(nDustLinesMax, nLons, nLats, nBlocksMax) :: HorizontalConrathProfile
 

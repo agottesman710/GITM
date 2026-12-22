@@ -25,7 +25,6 @@ module UABATL_geometry
   public:: cube_panel_to_xyz  ! panel, panel angles -> unit vector
   public:: cube_edge_map_real ! panel-normalized point across an edge
   public:: cube_edge_map_int  ! cell index across an edge
-  public:: cube_edge_map_side ! cell index past a given side
   interface rot_to_cart
      module procedure rot_to_cart_vector, rot_to_cart_matrix
   end interface
@@ -563,27 +562,26 @@ contains
     end if
   end function rot_to_cart_matrix
   !============================================================================
-  !============================================================================
   ! Six-panel cubed sphere ('cubedsphere6'). GITM patch: see cube/README.md
   !============================================================================
   subroutine set_cube_panels
 
-    ! Panel frames, then the edge table from the geometry: for each side,
-    ! push two points of the edge just past it and find where they land.
+    ! Panel frames, then the edge table from the frames: the outward normal
+    ! of a side points to the center of the neighbor panel.
 
     use ModNumConst, ONLY: cHalfPi
 
-    integer:: iPanel, iSide, jPanel, jSide, iP
-    real:: Xi, Eta, Along_I(2), AlongNei_I(2), XiNei, EtaNei, Xyz_D(3)
-    real, parameter:: Out = 1e-6
-    character(len=*), parameter:: NameSub = 'set_cube_panels'
+    integer:: iPanel, iSide, jPanel, jSide
+    real:: Lon
+    ! Outward normal of each side and the axis along it
+    real:: Normal_DII(3,4,nCubePanel), Along_DII(3,4,nCubePanel)
     !--------------------------------------------------------------------------
     ! Equatorial panels: centre at longitude (iPanel-1)*90 degrees,
     ! AxisXi east, AxisEta north
     do iPanel = 1, 4
-       Xi = (iPanel - 1)*cHalfPi
-       PanelFrame_DDI(:,1,iPanel) = [ cos(Xi), sin(Xi), 0.0 ]
-       PanelFrame_DDI(:,2,iPanel) = [ -sin(Xi), cos(Xi), 0.0 ]
+       Lon = (iPanel - 1)*cHalfPi
+       PanelFrame_DDI(:,1,iPanel) = [ cos(Lon), sin(Lon), 0.0 ]
+       PanelFrame_DDI(:,2,iPanel) = [ -sin(Lon), cos(Lon), 0.0 ]
        PanelFrame_DDI(:,3,iPanel) = [ 0.0, 0.0, 1.0 ]
     end do
     ! North and south panels
@@ -594,55 +592,25 @@ contains
     PanelFrame_DDI(:,2,6) = [ 0.0, 1.0, 0.0 ]
     PanelFrame_DDI(:,3,6) = [ 1.0, 0.0, 0.0 ]
 
-    do iPanel = 1, nCubePanel
-       do iSide = 1, 4
-          do iP = 1, 2
-             ! Two points along the edge (a quarter and a half of the way)
-             Along_I(iP) = (0.25*iP - 0.5)*cHalfPi
-             select case(iSide)
-             case(1)
-                Xi = -0.5*cHalfPi - Out; Eta = Along_I(iP)
-             case(2)
-                Xi =  0.5*cHalfPi + Out; Eta = Along_I(iP)
-             case(3)
-                Xi = Along_I(iP); Eta = -0.5*cHalfPi - Out
-             case(4)
-                Xi = Along_I(iP); Eta =  0.5*cHalfPi + Out
-             end select
-             call cube_panel_to_xyz(iPanel, Xi, Eta, Xyz_D)
-             call cube_xyz_to_panel(Xyz_D, jPanel, XiNei, EtaNei)
-             if(jPanel == iPanel) call CON_stop(NameSub// &
-                  ': point past the edge stayed on its panel')
-             ! The neighbor side is the one whose coordinate is at +-pi/4
-             if(abs(XiNei) > abs(EtaNei))then
-                jSide = 1; if(XiNei > 0) jSide = 2
-                AlongNei_I(iP) = EtaNei
-             else
-                jSide = 3; if(EtaNei > 0) jSide = 4
-                AlongNei_I(iP) = XiNei
-             end if
-             if(iP == 2 .and. (jPanel /= iEdgeNei_III(1,iSide,iPanel) .or. &
-                  jSide /= iEdgeNei_III(2,iSide,iPanel))) call CON_stop( &
-                  NameSub//': inconsistent edge')
-             iEdgeNei_III(1,iSide,iPanel) = jPanel
-             iEdgeNei_III(2,iSide,iPanel) = jSide
-          end do
-          iEdgeNei_III(3,iSide,iPanel) = 0
-          if(AlongNei_I(2) < AlongNei_I(1)) iEdgeNei_III(3,iSide,iPanel) = 1
-       end do
-    end do
+    Normal_DII(:,1,:) = -PanelFrame_DDI(:,2,:)
+    Normal_DII(:,2,:) =  PanelFrame_DDI(:,2,:)
+    Normal_DII(:,3,:) = -PanelFrame_DDI(:,3,:)
+    Normal_DII(:,4,:) =  PanelFrame_DDI(:,3,:)
+    Along_DII(:,1,:) = PanelFrame_DDI(:,3,:)
+    Along_DII(:,2,:) = PanelFrame_DDI(:,3,:)
+    Along_DII(:,3,:) = PanelFrame_DDI(:,2,:)
+    Along_DII(:,4,:) = PanelFrame_DDI(:,2,:)
 
-    ! The table must be symmetric
-    do iPanel = 1, nCubePanel
-       do iSide = 1, 4
-          jPanel = iEdgeNei_III(1,iSide,iPanel)
-          jSide  = iEdgeNei_III(2,iSide,iPanel)
-          if(iEdgeNei_III(1,jSide,jPanel) /= iPanel .or. &
-               iEdgeNei_III(2,jSide,jPanel) /= iSide .or. &
-               iEdgeNei_III(3,jSide,jPanel) /= iEdgeNei_III(3,iSide,iPanel)) &
-               call CON_stop(NameSub//': edge table is not symmetric')
-       end do
-    end do
+    do iPanel = 1, nCubePanel; do iSide = 1, 4
+       do jPanel = 1, nCubePanel; do jSide = 1, 4
+          ! The two sides touch if each normal points to the other panel
+          if(sum(Normal_DII(:,iSide,iPanel)*PanelFrame_DDI(:,1,jPanel)) < 0.5 &
+               .or. sum(Normal_DII(:,jSide,jPanel) &
+               *PanelFrame_DDI(:,1,iPanel)) < 0.5) CYCLE
+          iEdgeNei_III(:,iSide,iPanel) = [ jPanel, jSide, merge(1, 0, &
+               sum(Along_DII(:,iSide,iPanel)*Along_DII(:,jSide,jPanel)) < 0) ]
+       end do; end do
+    end do; end do
 
   end subroutine set_cube_panels
   !============================================================================
@@ -685,126 +653,87 @@ contains
 
   end subroutine cube_xyz_to_panel
   !============================================================================
-  subroutine cube_edge_map_real(iPanel, y, z, jPanel, yOut, zOut, IsValid)
+  subroutine cube_edge_map_real( &
+       iPanel, y, z, jPanel, yOut, zOut, IsValid, iSideIn)
 
     ! (y, z) is a point in the normalized coordinates [0,1]^2 of panel
     ! iPanel (y along Xi, z along Eta), possibly outside the panel. Return
     ! the panel and normalized coordinates where it lies, through the edge
     ! it crossed. Outside in both directions (past a cube corner): invalid.
+    ! With iSideIn the point is mapped through that side even if it is inside
+    ! the panel: the result is then outside the neighbor panel.
 
     integer, intent(in):: iPanel
     real, intent(in):: y, z
     integer, intent(out):: jPanel
     real, intent(out):: yOut, zOut
     logical, intent(out):: IsValid
+    integer, optional, intent(in):: iSideIn
 
-    logical:: IsOutY, IsOutZ
-    integer:: iSide, jSide
+    integer:: iSide
     real:: Depth, Along
     !--------------------------------------------------------------------------
-    IsOutY = y < 0.0 .or. y > 1.0
-    IsOutZ = z < 0.0 .or. z > 1.0
-    IsValid = .not.(IsOutY .and. IsOutZ)
     jPanel = iPanel; yOut = y; zOut = z
-    if(.not.IsValid .or. .not.(IsOutY .or. IsOutZ)) RETURN
-
-    if(IsOutY)then
-       Along = z
-       if(y < 0.0)then
-          iSide = 1; Depth = -y
-       else
-          iSide = 2; Depth = y - 1.0
-       end if
+    IsValid = .true.
+    if(present(iSideIn))then
+       iSide = iSideIn
     else
-       Along = y
-       if(z < 0.0)then
-          iSide = 3; Depth = -z
-       else
-          iSide = 4; Depth = z - 1.0
+       iSide = 0
+       if(y < 0.0) iSide = 1
+       if(y > 1.0) iSide = 2
+       if(z < 0.0 .or. z > 1.0)then
+          IsValid = iSide == 0
+          iSide = merge(3, 4, z < 0.0)
        end if
+       if(iSide == 0 .or. .not.IsValid) RETURN
     end if
-    jPanel = iEdgeNei_III(1,iSide,iPanel)
-    jSide  = iEdgeNei_III(2,iSide,iPanel)
-    if(iEdgeNei_III(3,iSide,iPanel) == 1) Along = 1.0 - Along
-    select case(jSide)
+
+    ! Distance past the side and position along it
+    select case(iSide)
     case(1)
-       yOut = Depth; zOut = Along
+       Depth = -y;      Along = z
+    case(2)
+       Depth = y - 1.0; Along = z
+    case(3)
+       Depth = -z;      Along = y
+    case(4)
+       Depth = z - 1.0; Along = y
+    end select
+
+    jPanel = iEdgeNei_III(1,iSide,iPanel)
+    if(iEdgeNei_III(3,iSide,iPanel) == 1) Along = 1.0 - Along
+    select case(iEdgeNei_III(2,iSide,iPanel))
+    case(1)
+       yOut = Depth;       zOut = Along
     case(2)
        yOut = 1.0 - Depth; zOut = Along
     case(3)
-       yOut = Along; zOut = Depth
+       yOut = Along;       zOut = Depth
     case(4)
-       yOut = Along; zOut = 1.0 - Depth
+       yOut = Along;       zOut = 1.0 - Depth
     end select
 
   end subroutine cube_edge_map_real
   !============================================================================
-  subroutine cube_edge_map_int(iPanel, j, k, n, jPanel, jOut, kOut, IsValid)
+  subroutine cube_edge_map_int( &
+       iPanel, j, k, n, jPanel, jOut, kOut, IsValid, iSideIn)
 
     ! The same for the cell index (j, k) of a panel with n x n cells, with
-    ! j and k possibly outside 1..n (a ghost cell). A cell inside the panel
-    ! next to an edge maps the same way to the neighbor's ghost index, so
-    ! the routine works in both directions.
+    ! j and k possibly outside 1..n (a ghost cell)
 
     integer, intent(in):: iPanel, j, k, n
     integer, intent(out):: jPanel, jOut, kOut
     logical, intent(out):: IsValid
+    integer, optional, intent(in):: iSideIn
 
-    logical:: IsOutJ, IsOutK
-    integer:: iSide, jSide, Depth, Along
+    real:: y, z
     !--------------------------------------------------------------------------
-    IsOutJ = j < 1 .or. j > n
-    IsOutK = k < 1 .or. k > n
-    IsValid = .not.(IsOutJ .and. IsOutK)
-    jPanel = iPanel; jOut = j; kOut = k
-    if(.not.IsValid .or. .not.(IsOutJ .or. IsOutK)) RETURN
-
-    if(IsOutJ)then
-       Along = k
-       if(j < 1)then
-          iSide = 1; Depth = 1 - j
-       else
-          iSide = 2; Depth = j - n
-       end if
-    else
-       Along = j
-       if(k < 1)then
-          iSide = 3; Depth = 1 - k
-       else
-          iSide = 4; Depth = k - n
-       end if
-    end if
-    call cube_edge_map_side(iPanel, iSide, Depth, Along, n, jPanel, jOut, kOut)
+    call cube_edge_map_real(iPanel, (j - 0.5)/n, (k - 0.5)/n, &
+         jPanel, y, z, IsValid, iSideIn)
+    jOut = nint(y*n + 0.5)
+    kOut = nint(z*n + 0.5)
 
   end subroutine cube_edge_map_int
-  !============================================================================
-  subroutine cube_edge_map_side(iPanel, iSide, Depth, Along, n, &
-       jPanel, jOut, kOut)
-
-    ! A point Depth cells past side iSide of panel iPanel (Depth <= 0 is
-    ! inside, 1-Depth cells from the edge), at along-edge index Along
-
-    integer, intent(in):: iPanel, iSide, Depth, Along, n
-    integer, intent(out):: jPanel, jOut, kOut
-
-    integer:: jSide, AlongNei
-    !--------------------------------------------------------------------------
-    jPanel = iEdgeNei_III(1,iSide,iPanel)
-    jSide  = iEdgeNei_III(2,iSide,iPanel)
-    AlongNei = Along
-    if(iEdgeNei_III(3,iSide,iPanel) == 1) AlongNei = n + 1 - Along
-    select case(jSide)
-    case(1)
-       jOut = Depth; kOut = AlongNei
-    case(2)
-       jOut = n + 1 - Depth; kOut = AlongNei
-    case(3)
-       jOut = AlongNei; kOut = Depth
-    case(4)
-       jOut = AlongNei; kOut = n + 1 - Depth
-    end select
-
-  end subroutine cube_edge_map_side
   !============================================================================
 end module UABATL_geometry
 !==============================================================================

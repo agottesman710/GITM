@@ -596,8 +596,8 @@ subroutine set_file_tides_grid
   allocate(latsBCs(nPoints))
   allocate(altsBCs(nPoints))
 
-  ! Point list: block by block, each block in the original (alt, lat, lon)
-  ! enumeration order; update_file_tides consumes it in the same order.
+  ! Point list: block by block, each block in (alt, lat, lon)
+  ! order; update_file_tides consumes it in the same order.
   iPoint = 1
   do iBlock = 1, nBlocks
     if (Unused_B(iBlock)) cycle
@@ -712,16 +712,15 @@ end subroutine update_file_tides
 subroutine init_hme
 
   use ModHmeModel
-  use ModGITM, only: Altitude_GB, nBlocks, AltitudeColumn_G
-  use ModSizeGitm, only: Unused_B
+  use ModGITM, only: AltitudeColumn_G
   use ModGitmGeometry, only: Longitude_GB
 
   implicit none
 
   character(len=iCharLenFile_) :: NameOfInputFile
 
-  integer :: iAlt, iLat, iLatH, iBlock
-  real :: galt, glat, tLat
+  integer :: iAlt
+  real :: galt, tLat
 
   real, dimension(nLatsHme) :: u_a, u_p, v_a, v_p, &
                                geopt_a, geopt_p, temp_a, temp_p, dr_rho_a, dr_rho_p

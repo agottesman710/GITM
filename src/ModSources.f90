@@ -10,7 +10,7 @@ module ModSources
   ! Sources for neutral temperature
   !/
 
-  ! Stage A layout: 3D arrays are (alt, lon, lat, [n,] iBlock), 2D arrays are
+  ! 3D arrays are (alt, lon, lat, [n,] iBlock), 2D arrays are
   ! (lon, lat, iBlock). All are allocated in init_mod_sources with nBlocksMax.
 
   ! (nAlts, nLons, nLats, nBlocksMax)
@@ -173,134 +173,69 @@ contains
   subroutine init_mod_sources
 
     if (allocated(EuvHeating)) RETURN
-    allocate(EuvHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(eEuvHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(PhotoElectronHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(RadCooling(nAlts, nLons, nLats, nBlocksMax))
-    allocate(RadCoolingRate(nAlts, nLons, nLats, nBlocksMax))
-    allocate(RadCoolingErgs(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EuvHeatingErgs(nAlts, nLons, nLats, nBlocksMax))
-    allocate(LowAtmosRadRate(nAlts, nLons, nLats, nBlocksMax))
-    allocate(QnirTOT(nAlts, nLons, nLats, nBlocksMax))
-    allocate(QnirLTE(nAlts, nLons, nLats, nBlocksMax))
-    allocate(CirLTE(nAlts, nLons, nLats, nBlocksMax))
-    allocate(UserHeatingRate(nAlts, nLons, nLats, nBlocksMax))
-    UserHeatingRate = 0.0
-    allocate(ISourcesTotal(nAlts, nLons, nLats, nIons - 1, nBlocksMax))
-    allocate(ILossesTotal(nAlts, nLons, nLats, nIons - 1, nBlocksMax))
-    allocate(AuroralIonRateS(nAlts, nLons, nLats, nSpecies, nBlocksMax))
-    allocate(eSpectralFlux(-1:nLons + 2, -1:nLats + 2, ED_N_Energies, nBlocksMax))
-    allocate(iSpectralFlux(-1:nLons + 2, -1:nLats + 2, ED_N_Energies, nBlocksMax))
-    eSpectralFlux = 0.0
-    iSpectralFlux = 0.0
-    allocate(IonPrecipIonRateS(nAlts, nLons, nLats, nSpecies, nBlocksMax))
-    IonPrecipIonRateS = 0.0
-    allocate(KappaEddyDiffusion(-1:nAlts + 2, nLons, nLats, nBlocksMax))
+    allocate(EuvHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(eEuvHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(PhotoElectronHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(RadCooling(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(RadCoolingRate(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(RadCoolingErgs(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EuvHeatingErgs(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(LowAtmosRadRate(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(QnirTOT(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(QnirLTE(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(CirLTE(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(UserHeatingRate(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ISourcesTotal(nAlts, nLons, nLats, nIons - 1, nBlocksMax), source=0.0)
+    allocate(ILossesTotal(nAlts, nLons, nLats, nIons - 1, nBlocksMax), source=0.0)
+    allocate(AuroralIonRateS(nAlts, nLons, nLats, nSpecies, nBlocksMax), source=0.0)
+    allocate(eSpectralFlux(-1:nLons + 2, -1:nLats + 2, ED_N_Energies, nBlocksMax), source=0.0)
+    allocate(iSpectralFlux(-1:nLons + 2, -1:nLats + 2, ED_N_Energies, nBlocksMax), source=0.0)
+    allocate(IonPrecipIonRateS(nAlts, nLons, nLats, nSpecies, nBlocksMax), source=0.0)
+    allocate(KappaEddyDiffusion(-1:nAlts + 2, nLons, nLats, nBlocksMax), source=0.0)
 
-    allocate(eHeatingp(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(iHeatingp(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(eHeatingm(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(iHeatingm(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(iHeating(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(lame(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
-    allocate(lami(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax))
+    allocate(eHeatingp(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(iHeatingp(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(eHeatingm(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(iHeatingm(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(iHeating(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(lame(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
+    allocate(lami(0:nAlts + 1, 0:nLons + 1, 0:nLats + 1, nBlocksMax), source=0.0_8)
 
-    ! Formerly static arrays (zero-initialized, as static storage was):
-    allocate(CO2Cooling(nAlts, nLons, nLats, nBlocksMax))
-    allocate(NOCooling(nAlts, nLons, nLats, nBlocksMax))
-    allocate(OCooling(nAlts, nLons, nLats, nBlocksMax))
-    allocate(ElectronHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(JouleHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(IonPrecipHeating(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EddyCond(nAlts, nLons, nLats, nBlocksMax))
-    allocate(EddyCondAdia(nAlts, nLons, nLats, nBlocksMax))
-    CO2Cooling = 0.0
-    NOCooling = 0.0
-    OCooling = 0.0
-    ElectronHeating = 0.0
-    JouleHeating = 0.0
-    IonPrecipHeating = 0.0
-    EddyCond = 0.0
-    EddyCondAdia = 0.0
-    allocate(MoleConduction(0:nAlts + 1, nLons, nLats, nBlocksMax))
-    MoleConduction = 0.0
-    allocate(Conduction(0:nAlts + 1, nLons, nLats, nBlocksMax))
-    Conduction = 0.0
-    allocate(JouleHeating2d(nLons, nLats, nBlocksMax))
-    allocate(EuvHeating2d(nLons, nLats, nBlocksMax))
-    allocate(HeatTransfer2d(nLons, nLats, nBlocksMax))
-    allocate(RadiativeCooling2d(nLons, nLats, nBlocksMax))
-    allocate(ChemicalHeating2d(nLons, nLats, nBlocksMax))
-    allocate(PhotoElectronHeating2d(nLons, nLats, nBlocksMax))
-    allocate(CO2Cooling2d(nLons, nLats, nBlocksMax))
-    allocate(NOCooling2d(nLons, nLats, nBlocksMax))
-    allocate(OCooling2d(nLons, nLats, nBlocksMax))
-    JouleHeating2d = 0.0
-    EuvHeating2d = 0.0
-    HeatTransfer2d = 0.0
-    RadiativeCooling2d = 0.0
-    ChemicalHeating2d = 0.0
-    PhotoElectronHeating2d = 0.0
-    CO2Cooling2d = 0.0
-    NOCooling2d = 0.0
-    OCooling2d = 0.0
-    allocate(GWAccel(nAlts, nLons, nLats, 3, nBlocksMax))
-    GWAccel = 0.0
-    allocate(HorizAdvection(nAlts, nLons, nLats, 2, nBlocksMax))
-    HorizAdvection = 0.0
-    allocate(HorizPressureGrad(nAlts, nLons, nLats, 2, nBlocksMax))
-    HorizPressureGrad = 0.0
-    allocate(HorizCoriolis(nAlts, nLons, nLats, 2, nBlocksMax))
-    HorizCoriolis = 0.0
-    allocate(Centrifugal(nAlts, nLons, nLats, 2, nBlocksMax))
-    Centrifugal = 0.0
-    allocate(VertAdvection(nAlts, nLons, nLats, nSpecies, nBlocksMax))
-    VertAdvection = 0.0
-    allocate(VertCoriolis(nAlts, nLons, nLats, nBlocksMax))
-    VertCoriolis = 0.0
-    allocate(VertCentrifugal(nAlts, nLons, nLats, nBlocksMax))
-    VertCentrifugal = 0.0
-    allocate(EffectiveGravity(nAlts, nLons, nLats, nBlocksMax))
-    EffectiveGravity = 0.0
-    allocate(ChemicalHeatingSpecies(nAlts, nLons, nLats, nReactions, nBlocksMax))
-    ChemicalHeatingSpecies = 0.0
-    allocate(ChemicalHeatingRate(nAlts, nLons, nLats, nBlocksMax))
-    ChemicalHeatingRate = 0.0
-    allocate(ChemicalHeatingRateIon(nAlts, nLons, nLats, nBlocksMax))
-    ChemicalHeatingRateIon = 0.0
-    allocate(ChemicalHeatingRateEle(nAlts, nLons, nLats, nBlocksMax))
-    ChemicalHeatingRateEle = 0.0
-    allocate(HorizontalTempSource(nAlts, nLons, nLats, nBlocksMax))
-    HorizontalTempSource = 0.0
-    allocate(Diffusion(nAlts, nLons, nLats, nSpecies, nBlocksMax))
-    Diffusion = 0.0
-    allocate(IonNeutralFriction(nAlts, nLons, nLats, nSpecies, nBlocksMax))
-    IonNeutralFriction = 0.0
-
-    ! Zero-initialize every array that has no explicit initial value, so that
-    ! unused blocks (iBlock > nBlocks) hold defined values:
-    EuvHeating = 0.0
-    eEuvHeating = 0.0
-    PhotoElectronHeating = 0.0
-    RadCooling = 0.0
-    RadCoolingRate = 0.0
-    RadCoolingErgs = 0.0
-    EuvHeatingErgs = 0.0
-    LowAtmosRadRate = 0.0
-    QnirTOT = 0.0
-    QnirLTE = 0.0
-    CirLTE = 0.0
-    ISourcesTotal = 0.0
-    ILossesTotal = 0.0
-    AuroralIonRateS = 0.0
-    KappaEddyDiffusion = 0.0
-    eHeatingp = 0.0
-    iHeatingp = 0.0
-    eHeatingm = 0.0
-    iHeatingm = 0.0
-    iHeating = 0.0
-    lame = 0.0
-    lami = 0.0
+    allocate(CO2Cooling(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(NOCooling(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(OCooling(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ElectronHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(JouleHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(IonPrecipHeating(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EddyCond(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EddyCondAdia(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(MoleConduction(0:nAlts + 1, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(Conduction(0:nAlts + 1, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(JouleHeating2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EuvHeating2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(HeatTransfer2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(RadiativeCooling2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ChemicalHeating2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(PhotoElectronHeating2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(CO2Cooling2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(NOCooling2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(OCooling2d(nLons, nLats, nBlocksMax), source=0.0)
+    allocate(GWAccel(nAlts, nLons, nLats, 3, nBlocksMax), source=0.0)
+    allocate(HorizAdvection(nAlts, nLons, nLats, 2, nBlocksMax), source=0.0)
+    allocate(HorizPressureGrad(nAlts, nLons, nLats, 2, nBlocksMax), source=0.0)
+    allocate(HorizCoriolis(nAlts, nLons, nLats, 2, nBlocksMax), source=0.0)
+    allocate(Centrifugal(nAlts, nLons, nLats, 2, nBlocksMax), source=0.0)
+    allocate(VertAdvection(nAlts, nLons, nLats, nSpecies, nBlocksMax), source=0.0)
+    allocate(VertCoriolis(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(VertCentrifugal(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(EffectiveGravity(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ChemicalHeatingSpecies(nAlts, nLons, nLats, nReactions, nBlocksMax), source=0.0)
+    allocate(ChemicalHeatingRate(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ChemicalHeatingRateIon(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(ChemicalHeatingRateEle(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(HorizontalTempSource(nAlts, nLons, nLats, nBlocksMax), source=0.0)
+    allocate(Diffusion(nAlts, nLons, nLats, nSpecies, nBlocksMax), source=0.0)
+    allocate(IonNeutralFriction(nAlts, nLons, nLats, nSpecies, nBlocksMax), source=0.0)
 
   end subroutine init_mod_sources
   !=========================================================================
@@ -325,9 +260,7 @@ contains
     deallocate(eSpectralFlux, iSpectralFlux)
     deallocate(IonPrecipIonRateS)
     deallocate(KappaEddyDiffusion)
-    ! Missing from the original clean-up list:
     deallocate(eHeatingp, iHeatingp, eHeatingm, iHeatingm, iHeating, lame, lami)
-    ! Formerly static arrays:
     deallocate(CO2Cooling, NOCooling, OCooling, ElectronHeating, JouleHeating, &
                IonPrecipHeating, EddyCond, EddyCondAdia, MoleConduction, Conduction)
     deallocate(JouleHeating2d, EuvHeating2d, HeatTransfer2d, RadiativeCooling2d, &

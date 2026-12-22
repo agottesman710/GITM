@@ -9,10 +9,9 @@ module ModUserGITM
 
   integer, parameter :: nUserOutputs = 100
 
-  ! Stage A layout (allocated in init_mod_user, called from init_grid):
+  ! Allocated in init_mod_user, called from init_grid:
   ! UserData3D(-1:nAlts+2, -1:nLons+2, -1:nLats+2, nUserOutputs, nBlocksMax)
   ! UserData2D(1, -1:nLons+2, -1:nLats+2, nUserOutputs, nBlocksMax)
-  !            (the size-1 dummy altitude slot is now FIRST)
   ! UserData1D(1:nAlts, 1, 1, nUserOutputs)  (1D-mode column, no block index)
   real, allocatable :: UserData3D(:, :, :, :, :)
   real, allocatable :: UserData2D(:, :, :, :, :)
@@ -30,12 +29,9 @@ contains
     if (allocated(UserData3D)) RETURN
 
     allocate(UserData3D(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, &
-                        nUserOutputs, nBlocksMax))
-    UserData3D = 0.0
-    allocate(UserData2D(1, -1:nLons + 2, -1:nLats + 2, nUserOutputs, nBlocksMax))
-    UserData2D = 0.0
-    allocate(UserData1D(1:nAlts, 1, 1, nUserOutputs))
-    UserData1D = 0.0
+                        nUserOutputs, nBlocksMax), source=0.0)
+    allocate(UserData2D(1, -1:nLons + 2, -1:nLats + 2, nUserOutputs, nBlocksMax), source=0.0)
+    allocate(UserData1D(1:nAlts, 1, 1, nUserOutputs), source=0.0)
 
   end subroutine init_mod_user
   !=========================================================================

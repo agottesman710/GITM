@@ -12,10 +12,9 @@ subroutine init_b0
   implicit none
 
   integer, external :: jday
-  real :: date, GeoLat, GeoLon, GeoAlt, ALat, ALon, LShell
-  real :: xmag, ymag, zmag, r3, MagPot, bmag, MagneticPoleStrength, cD
-  real, dimension(3) :: d1, d2, d3, e1, e2, e3
-  integer :: iLat, iLon, iBlock, iAlt
+  real :: date, LShell
+  real :: r3, MagPot, bmag, MagneticPoleStrength
+  integer :: iBlock
   character(128) :: apexfile
   apexfile = 'UA/DataIn/Earth/apex_1970_2015.dat'
 

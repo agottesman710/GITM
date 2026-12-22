@@ -95,21 +95,20 @@ subroutine write_restart(dir)
     ! The coordinates of the cells along J and K (longitude and latitude)
     write(iRestartUnit_) CoordJ_GB(:, iBlock)
     write(iRestartUnit_) CoordK_GB(:, iBlock)
-    ! The on-disk layout of the 3D records is the pre-transposition
-    ! (lon, lat, alt[, var]) order, so old restart files stay readable:
-    ! write_old_order_3d/_4d write through a temporary in that order.
+    ! The 3D records are stored in (lon, lat, alt[, var]) order, so old
+    ! restart files stay readable: see write_restart_order
     if (UseTopography) then
-      call write_old_order_3d(Altitude_GB(:, :, :, iBlock))
+      call write_restart_order(1, Altitude_GB(:, :, :, iBlock))
     else
       write(iRestartUnit_) Altitude_GB(:, 1, 1, iBlock)
     endif
 
     do iSpecies = 1, nSpeciesTotal
-      call write_old_order_3d(NDensityS(:, :, :, iSpecies, iBlock))
+      call write_restart_order(1, NDensityS(:, :, :, iSpecies, iBlock))
     enddo
 
     do iSpecies = 1, nIons
-      call write_old_order_3d(IDensityS(:, :, :, iSpecies, iBlock))
+      call write_restart_order(1, IDensityS(:, :, :, iSpecies, iBlock))
     enddo
 
     !alexey start
@@ -121,16 +120,16 @@ subroutine write_restart(dir)
     enddo
     TempUnit(:, :, :, iBlock) = &
       MeanMajorMass(:, :, :, iBlock)/Boltzmanns_Constant
-    call write_old_order_3d(Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock))
+    call write_restart_order(1, Temperature(:, :, :, iBlock)*TempUnit(:, :, :, iBlock))
     ! alexey writes out temperature in Kelvin instead of scaled unit
     ! alexey end
 
-    call write_old_order_3d(ITemperature(:, :, :, iBlock))
-    call write_old_order_3d(eTemperature(:, :, :, iBlock))
+    call write_restart_order(1, ITemperature(:, :, :, iBlock))
+    call write_restart_order(1, eTemperature(:, :, :, iBlock))
 
-    call write_old_order_4d(3, Velocity(:, :, :, :, iBlock))
-    call write_old_order_4d(3, IVelocity(:, :, :, :, iBlock))
-    call write_old_order_4d(nSpecies, VerticalVelocity(:, :, :, :, iBlock))
+    call write_restart_order(3, Velocity(:, :, :, :, iBlock))
+    call write_restart_order(3, IVelocity(:, :, :, :, iBlock))
+    call write_restart_order(nSpecies, VerticalVelocity(:, :, :, :, iBlock))
 
     !alexey start of driver inflation code
     call get_f107(CurrentTime, f107, iError)
@@ -320,7 +319,7 @@ subroutine write_restart(dir)
 
     !alexey write f107 into the restart file (for DART)
     write(iRestartUnit_) f107
-    call write_old_order_3d(Rho(:, :, :, iBlock))
+    call write_restart_order(1, Rho(:, :, :, iBlock))
     !alexey end
 
     if (isMars) then
@@ -335,46 +334,27 @@ subroutine write_restart(dir)
 
 contains
   !===========================================================================
-  subroutine write_old_order_3d(Array_G)
-    ! Write Array_G (alt, lon, lat) as one record in the restart file layout
-    ! (lon, lat, alt), i.e. the in-memory order before the transposition.
-    real, intent(in) :: Array_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
-    real, allocatable :: OldOrder_G(:, :, :)
-    integer :: iLon, iLat, iAlt
-    !-------------------------------------------------------------------------
-    allocate(OldOrder_G(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2))
-    do iAlt = -1, nAlts + 2
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-          OldOrder_G(iLon, iLat, iAlt) = Array_G(iAlt, iLon, iLat)
-        enddo
-      enddo
-    enddo
-    write(iRestartUnit_) OldOrder_G
-    deallocate(OldOrder_G)
-  end subroutine write_old_order_3d
-  !===========================================================================
-  subroutine write_old_order_4d(nVar, Array_GV)
-    ! Same as write_old_order_3d for (alt, lon, lat, nVar) arrays: the record
-    ! is written in the (lon, lat, alt, nVar) layout.
+  subroutine write_restart_order(nVar, Array_GV)
+    ! Write Array_GV (alt, lon, lat, nVar) as one record in the restart file
+    ! layout (lon, lat, alt, nVar).
     integer, intent(in) :: nVar
     real, intent(in) :: Array_GV(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nVar)
-    real, allocatable :: OldOrder_GV(:, :, :, :)
+    real, allocatable :: File_GV(:, :, :, :)
     integer :: iLon, iLat, iAlt, iVar
     !-------------------------------------------------------------------------
-    allocate(OldOrder_GV(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nVar))
+    allocate(File_GV(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nVar))
     do iVar = 1, nVar
       do iAlt = -1, nAlts + 2
         do iLat = -1, nLats + 2
           do iLon = -1, nLons + 2
-            OldOrder_GV(iLon, iLat, iAlt, iVar) = Array_GV(iAlt, iLon, iLat, iVar)
+            File_GV(iLon, iLat, iAlt, iVar) = Array_GV(iAlt, iLon, iLat, iVar)
           enddo
         enddo
       enddo
     enddo
-    write(iRestartUnit_) OldOrder_GV
-    deallocate(OldOrder_GV)
-  end subroutine write_old_order_4d
+    write(iRestartUnit_) File_GV
+    deallocate(File_GV)
+  end subroutine write_restart_order
   !===========================================================================
 !routines alexey needed
   function samp_mean(array) !sample mean
@@ -452,10 +432,9 @@ subroutine read_restart(dir)
     ! The geometry always comes from the grid, never from the file
     if (iDebugLevel > 4) write(*, *) "=====> Reading Altitude"
 
-    ! The 3D records are stored in the pre-transposition (lon, lat, alt[, var])
-    ! layout: read_old_order_3d/_4d read them through a temporary.
+    ! The 3D records are stored in (lon, lat, alt[, var]) order
     if (UseTopography) then
-      call read_old_order_3d(Altitude_GB(:, :, :, iBlock))
+      call read_restart_order(1, Altitude_GB(:, :, :, iBlock))
       call check_read("Altitude_GB")
     else
       read(iRestartUnit_, iostat=iError) Altitude_GB(:, 1, 1, iBlock)
@@ -471,7 +450,7 @@ subroutine read_restart(dir)
     do iSpecies = 1, nSpeciesTotal
       if (iDebugLevel > 3) &
         write(*, *) "====> Reading Species", iSpecies, Mass(iSpecies)
-      call read_old_order_3d(NDensityS(:, :, :, iSpecies, iBlock))
+      call read_restart_order(1, NDensityS(:, :, :, iSpecies, iBlock))
       call check_read("NDensityS")
     enddo
 
@@ -487,12 +466,12 @@ subroutine read_restart(dir)
     do iSpecies = 1, nIons
       if (iDebugLevel > 4) &
         write(*, *) "=====> Reading Ion Species", iSpecies, Mass(iSpecies)
-      call read_old_order_3d(IDensityS(:, :, :, iSpecies, iBlock))
+      call read_restart_order(1, IDensityS(:, :, :, iSpecies, iBlock))
       call check_read("IDensityS")
     enddo
 
     if (iDebugLevel > 4) write(*, *) "=====> Reading Temperature"
-    call read_old_order_3d(Temperature(:, :, :, iBlock))
+    call read_restart_order(1, Temperature(:, :, :, iBlock))
     call check_read("Temperature")
 
 !alexey start
@@ -508,20 +487,20 @@ subroutine read_restart(dir)
 !alexey end
 
     if (iDebugLevel > 4) write(*, *) "=====> Reading ITemperature"
-    call read_old_order_3d(ITemperature(:, :, :, iBlock))
+    call read_restart_order(1, ITemperature(:, :, :, iBlock))
     call check_read("ITemperature")
     if (iDebugLevel > 4) write(*, *) "=====> Reading eTemperature"
-    call read_old_order_3d(eTemperature(:, :, :, iBlock))
+    call read_restart_order(1, eTemperature(:, :, :, iBlock))
     call check_read("eTemperature")
 
     if (iDebugLevel > 4) write(*, *) "=====> Reading Velocity"
-    call read_old_order_4d(3, Velocity(:, :, :, :, iBlock))
+    call read_restart_order(3, Velocity(:, :, :, :, iBlock))
     call check_read("Velocity")
     if (iDebugLevel > 4) write(*, *) "=====> Reading IVelocity"
-    call read_old_order_4d(3, IVelocity(:, :, :, :, iBlock))
+    call read_restart_order(3, IVelocity(:, :, :, :, iBlock))
     call check_read("IVelocity")
     if (iDebugLevel > 4) write(*, *) "=====> Reading VerticalVelocity"
-    call read_old_order_4d(nSpecies, VerticalVelocity(:, :, :, :, iBlock))
+    call read_restart_order(nSpecies, VerticalVelocity(:, :, :, :, iBlock))
     call check_read("VerticalVelocity")
 
 !alexey start
@@ -538,7 +517,7 @@ subroutine read_restart(dir)
     endif
 
     !read Rho, but hope DART will affect GITM via other vars instead
-    call read_old_order_3d(Rho(:, :, :, iBlock))
+    call read_restart_order(1, Rho(:, :, :, iBlock))
     call check_read("Rho")
     !alexey end
 
@@ -561,50 +540,29 @@ subroutine read_restart(dir)
 
 contains
   !===========================================================================
-  subroutine read_old_order_3d(Array_G)
-    ! Read one record stored in the (lon, lat, alt) restart file layout into
-    ! Array_G (alt, lon, lat). Sets iError (host) for check_read.
-    real, intent(inout) :: Array_G(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2)
-    real, allocatable :: OldOrder_G(:, :, :)
-    integer :: iLon, iLat, iAlt
-    !-------------------------------------------------------------------------
-    allocate(OldOrder_G(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2))
-    read(iRestartUnit_, iostat=iError) OldOrder_G
-    if (iError == 0) then
-      do iLat = -1, nLats + 2
-        do iLon = -1, nLons + 2
-          do iAlt = -1, nAlts + 2
-            Array_G(iAlt, iLon, iLat) = OldOrder_G(iLon, iLat, iAlt)
-          enddo
-        enddo
-      enddo
-    endif
-    deallocate(OldOrder_G)
-  end subroutine read_old_order_3d
-  !===========================================================================
-  subroutine read_old_order_4d(nVar, Array_GV)
-    ! Same as read_old_order_3d for a (lon, lat, alt, nVar) record read into
-    ! Array_GV (alt, lon, lat, nVar).
+  subroutine read_restart_order(nVar, Array_GV)
+    ! Read one record in the restart file layout (lon, lat, alt, nVar) into
+    ! Array_GV (alt, lon, lat, nVar). Sets iError (host) for check_read.
     integer, intent(in) :: nVar
     real, intent(inout) :: Array_GV(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, nVar)
-    real, allocatable :: OldOrder_GV(:, :, :, :)
+    real, allocatable :: File_GV(:, :, :, :)
     integer :: iLon, iLat, iAlt, iVar
     !-------------------------------------------------------------------------
-    allocate(OldOrder_GV(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nVar))
-    read(iRestartUnit_, iostat=iError) OldOrder_GV
+    allocate(File_GV(-1:nLons + 2, -1:nLats + 2, -1:nAlts + 2, nVar))
+    read(iRestartUnit_, iostat=iError) File_GV
     if (iError == 0) then
       do iVar = 1, nVar
         do iLat = -1, nLats + 2
           do iLon = -1, nLons + 2
             do iAlt = -1, nAlts + 2
-              Array_GV(iAlt, iLon, iLat, iVar) = OldOrder_GV(iLon, iLat, iAlt, iVar)
+              Array_GV(iAlt, iLon, iLat, iVar) = File_GV(iLon, iLat, iAlt, iVar)
             enddo
           enddo
         enddo
       enddo
     endif
-    deallocate(OldOrder_GV)
-  end subroutine read_old_order_4d
+    deallocate(File_GV)
+  end subroutine read_restart_order
   !===========================================================================
   subroutine check_read(cWhat)
     ! A failed read here almost always means the restart files were written

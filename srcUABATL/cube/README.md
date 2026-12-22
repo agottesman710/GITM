@@ -39,8 +39,8 @@ by the edge table.
 - **Edge table** (`BATL_geometry`): `iEdgeNei_III(:, iSide, iPanel)` gives,
   for each side (1: -Xi, 2: +Xi, 3: -Eta, 4: +Eta) of each panel, the
   neighbor panel, its side and whether the coordinate along the edge is
-  reversed. It is computed from the panel frames (not typed in) and checked
-  for symmetry. `cube_edge_map_real` and `cube_edge_map_int` map a point or
+  reversed. It is computed from the panel frames (not typed in).
+  `cube_edge_map_real` and `cube_edge_map_int` map a point or
   a cell index past an edge onto the neighbor panel.
 - **Neighbors** (`BATL_tree`): `find_neighbor` and
   `find_neighbor_for_anynode` use `cube_neighbor`, which continues the

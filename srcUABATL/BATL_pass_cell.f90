@@ -9,7 +9,7 @@ module UABATL_pass_cell
   use UABATL_geometry, ONLY: IsCartesianGrid, IsRotatedCartesian, IsRoundCube, &
   	IsCylindricalAxis, IsSphericalAxis, IsLatitudeAxis, Lat_, Theta_, &
   	coord_to_xyz, &
-        IsCubedSphere6, cube_edge_map_int, cube_edge_map_side ! GITM cube patch
+        IsCubedSphere6, cube_edge_map_int ! GITM cube patch
   use ModNumConst, ONLY: cPi, cHalfPi
   use UABATL_high_order, ONLY: restrict_high_order_reschange, &
   	prolong_high_order_amr, &
@@ -1004,83 +1004,31 @@ contains
 
   end subroutine message_pass_ng_int1
   !============================================================================
-  subroutine cube_send_image(iPanelS, iSide, jCell, kCell, nCellPanel, &
-       iPanelR, jImage, kImage)
-
-    ! cubedsphere6 (GITM patch): panel index of the receiver's ghost cell
-    ! that holds panel cell (jCell, kCell) of panel iPanelS, a cell next to
-    ! side iSide
-
-    integer, intent(in):: iPanelS, iSide, jCell, kCell, nCellPanel, iPanelR
-    integer, intent(out):: jImage, kImage
-
-    integer:: jPanel, Depth, Along
-    !--------------------------------------------------------------------------
-    select case(iSide)
-    case(1)
-       Depth = 1 - jCell; Along = kCell
-    case(2)
-       Depth = jCell - nCellPanel; Along = kCell
-    case(3)
-       Depth = 1 - kCell; Along = jCell
-    case default
-       Depth = kCell - nCellPanel; Along = jCell
-    end select
-    call cube_edge_map_side(iPanelS, iSide, Depth, Along, nCellPanel, &
-         jPanel, jImage, kImage)
-    if(jPanel /= iPanelR) call CON_stop('cube_send_image: '// &
-         'the image is not in the receiver panel')
-
-  end subroutine cube_send_image
-  !============================================================================
-  subroutine cube_recv_source(iPanelR, jGhost, kGhost, nCellPanel, &
-       iPanelS, jOffS, kOffS, jSMin, jSMax, kSMin, kSMax, jSend, kSend)
-
-    ! cubedsphere6 (GITM patch): sender block cell whose value goes to the
-    ! receiver's ghost cell with (extended) panel index (jGhost, kGhost)
-
-    integer, intent(in):: iPanelR, jGhost, kGhost, nCellPanel, iPanelS
-    integer, intent(in):: jOffS, kOffS, jSMin, jSMax, kSMin, kSMax
-    integer, intent(out):: jSend, kSend
-
-    integer:: jPanel
-    logical:: IsValid
-    !--------------------------------------------------------------------------
-    call cube_edge_map_int(iPanelR, jGhost, kGhost, nCellPanel, &
-         jPanel, jSend, kSend, IsValid)
-    jSend = jSend - jOffS; kSend = kSend - kOffS
-    if(.not.IsValid .or. jPanel /= iPanelS .or. &
-         jSend < jSMin .or. jSend > jSMax .or. &
-         kSend < kSMin .or. kSend > kSMax) call CON_stop('cube_recv_source: '// &
-         'the source is not in the sender range')
-
-  end subroutine cube_recv_source
-  !============================================================================
   logical function is_cube_cross_panel(iDir, jDir, kDir, iBlock)
 
     ! cubedsphere6 (GITM patch): is any neighbor of block iBlock in
     ! direction (iDir,jDir,kDir) on another panel?
 
-    use UABATL_tree, ONLY: iNodeNei_IIIB, iNode_B, cube_node_panel
+    use UABATL_tree, ONLY: iNodeNei_IIIB, iNode_B, cube_panel
 
     integer, intent(in):: iDir, jDir, kDir, iBlock
 
-    integer:: i, j, k, iPanel, jPanel, iOff, jOff, n
+    integer:: i, j, k, iPanel, jNode
     ! Neighbor index range (0:3 per dimension) of direction -1, 0, +1
     integer, parameter:: iMin_I(-1:1) = [0, 1, 3], iMax_I(-1:1) = [0, 2, 3]
     !--------------------------------------------------------------------------
-    is_cube_cross_panel = .false.
-    call cube_node_panel(iNode_B(iBlock), iPanel, iOff, jOff, n)
+    is_cube_cross_panel = .true.
+    iPanel = cube_panel(iNode_B(iBlock))
     do k = iMin_I(kDir), iMax_I(kDir)
        do j = iMin_I(jDir), iMax_I(jDir)
           do i = iMin_I(iDir), iMax_I(iDir)
-             if(iNodeNei_IIIB(i,j,k,iBlock) <= 0) CYCLE
-             call cube_node_panel(iNodeNei_IIIB(i,j,k,iBlock), jPanel, &
-                  iOff, jOff, n)
-             if(jPanel /= iPanel) is_cube_cross_panel = .true.
+             jNode = iNodeNei_IIIB(i,j,k,iBlock)
+             if(jNode <= 0) CYCLE
+             if(cube_panel(jNode) /= iPanel) RETURN
           end do
        end do
     end do
+    is_cube_cross_panel = .false.
 
   end function is_cube_cross_panel
   !============================================================================
@@ -1196,7 +1144,7 @@ contains
              ! panel edge yet. Face neighbors on another panel have the same
              ! level (adapt_tree); a diagonal one may not: then the corner
              ! ghost cells are not filled here (GITM fills them).
-             if(IsCubedSphere6 .and. (DiLevel == 1 .or. DiLevel == -1))then
+             if(IsCubedSphere6 .and. abs(DiLevel) == 1)then
                 if(is_cube_cross_panel(iDir, jDir, kDir, iBlockSend))then
                    if(abs(iDir) + abs(jDir) + abs(kDir) == 1) &
                         call CON_stop('message_pass_block: resolution '// &
@@ -1725,7 +1673,8 @@ contains
 
       ! cubedsphere6 (GITM patch): copy across a panel edge
       integer :: iPanelS, jOffS, kOffS, iPanelR, jOffR, kOffR, nCellPanel
-      integer :: iSide, jR1, kR1, jR2, kR2, jS, kS
+      integer :: iSide, jR1, kR1, jR2, kR2, jS, kS, jPanel
+      logical :: IsValid
 
       character(len=*), parameter:: NameSub = 'do_equal'
       !------------------------------------------------------------------------
@@ -1821,54 +1770,48 @@ contains
          end if
          ! The receiver's ghost range: the images of two opposite corners
          ! of the sender range in the receiver's (extended) panel index
-         call cube_send_image(iPanelS, iSide, jOffS + jSMin, kOffS + kSMin, &
-              nCellPanel, iPanelR, jR1, kR1)
-         call cube_send_image(iPanelS, iSide, jOffS + jSMax, kOffS + kSMax, &
-              nCellPanel, iPanelR, jR2, kR2)
+         call cube_edge_map_int(iPanelS, jOffS + jSMin, kOffS + kSMin, &
+              nCellPanel, jPanel, jR1, kR1, IsValid, iSide)
+         call cube_edge_map_int(iPanelS, jOffS + jSMax, kOffS + kSMax, &
+              nCellPanel, jPanel, jR2, kR2, IsValid, iSide)
          jRMin = min(jR1, jR2) - jOffR; jRMax = max(jR1, jR2) - jOffR
          kRMin = min(kR1, kR2) - kOffR; kRMax = max(kR1, kR2) - kOffR
          iRMin = iSMin; iRMax = iSMax
 
-         if(iProc == iProcRecv)then
-            ! Local copy, in the receiver's order
-            do k = kRMin, kRMax; do j = jRMin, jRMax
-               call cube_recv_source(iPanelR, jOffR + j, kOffR + k, &
-                    nCellPanel, iPanelS, jOffS, kOffS, jSMin, jSMax, &
-                    kSMin, kSMax, jS, kS)
-               do i = iRMin, iRMax
-                  State_VGB(:,i,j,k,iBlockRecv) = &
-                       State_VGB(:,i,jS,kS,iBlockSend)
-               end do
-            end do; end do
-         else
-            ! Send buffer in the receiver's order (as buffer_to_state reads)
+         if(iProc /= iProcRecv)then
+            ! Header of the message, as buffer_to_state reads it
             iBufferS = iBufferS_P(iProcRecv)
-            BufferS_I(iBufferS+1) = iBlockRecv
-            BufferS_I(iBufferS+2) = iRMin
-            BufferS_I(iBufferS+3) = iRMax
-            BufferS_I(iBufferS+4) = jRMin
-            BufferS_I(iBufferS+5) = jRMax
-            BufferS_I(iBufferS+6) = kRMin
-            BufferS_I(iBufferS+7) = kRMax
+            BufferS_I(iBufferS+1:iBufferS+7) = &
+                 [ iBlockRecv, iRMin, iRMax, jRMin, jRMax, kRMin, kRMax ]
             iBufferS = iBufferS + 1 + 2*nDim
             if(present(Time_B))then
                iBufferS = iBufferS + 1
                BufferS_I(iBufferS) = Time_B(iBlockSend)
             end if
-            do k = kRMin, kRMax; do j = jRMin, jRMax
-               call cube_recv_source(iPanelR, jOffR + j, kOffR + k, &
-                    nCellPanel, iPanelS, jOffS, kOffS, jSMin, jSMax, &
-                    kSMin, kSMax, jS, kS)
-               do i = iRMin, iRMax
-                  do iVarS = 1, nVar
-                     BufferS_I(iBufferS+iVarS) = &
-                          State_VGB(iVarS,i,jS,kS,iBlockSend)
-                  end do
-                  iBufferS = iBufferS + nVar
-               end do
-            end do; end do
-            iBufferS_P(iProcRecv) = iBufferS
          end if
+
+         ! Copy in the receiver's order
+         do k = kRMin, kRMax; do j = jRMin, jRMax
+            ! The sender's cell for this ghost cell
+            call cube_edge_map_int(iPanelR, jOffR + j, kOffR + k, &
+                 nCellPanel, jPanel, jS, kS, IsValid)
+            jS = jS - jOffS; kS = kS - kOffS
+            if(.not.IsValid .or. jPanel /= iPanelS .or. &
+                 jS < jSMin .or. jS > jSMax .or. &
+                 kS < kSMin .or. kS > kSMax) call CON_stop(NameSub// &
+                 ': ghost cell source is not in the sender range')
+            do i = iRMin, iRMax
+               if(iProc == iProcRecv)then
+                  State_VGB(:,i,j,k,iBlockRecv) = &
+                       State_VGB(:,i,jS,kS,iBlockSend)
+               else
+                  BufferS_I(iBufferS+1:iBufferS+nVar) = &
+                       State_VGB(:,i,jS,kS,iBlockSend)
+                  iBufferS = iBufferS + nVar
+               end if
+            end do
+         end do; end do
+         if(iProc /= iProcRecv) iBufferS_P(iProcRecv) = iBufferS
          RETURN
       end if
 

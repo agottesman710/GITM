@@ -60,7 +60,7 @@ subroutine calc_chemistry(iBlock)
 !  neutralsourcestotal = 0.0
 !  neutrallossestotal = 0.0
 
-  ! Loop order kept lon-outer/lat-inner (Stage A): EmissionTotals is not reset
+  ! Keep lon outer, lat inner: EmissionTotals is not reset
   ! in the explicit branch, so it carries across points (order-dependent).
   do iLon = 1, nLons
     do iLat = 1, nLats

@@ -10,7 +10,7 @@ subroutine finalize_gitm
 
   implicit none
 
-  integer :: iError, iBlock, iOutputType
+  integer :: iError
   integer :: nMLTsTmp, nLatsTmp
 
   call start_timing("Finalize")

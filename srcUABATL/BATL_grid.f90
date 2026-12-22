@@ -2088,7 +2088,7 @@ contains
     endif
   end subroutine calc_metrics
   !============================================================================
-  real function area_cubed_sphere(Lon, Lat, dLon, dLat, iPanelIn)
+  real function area_cubed_sphere(Lon, Lat, dLon, dLat, iPanel)
 
     ! Calculate area of cubed sphere rectangle [Lon,Lon+dLon] x [Lat,Lat+dLat]
     ! for unit radial distance
@@ -2106,8 +2106,8 @@ contains
 
     real, intent(in):: Lon, Lat, dLon, dLat
     ! cubedsphere6 (GITM patch): panel of (Lon, Lat), which are then the
-    ! panel angles; 0 or absent: the one-panel 'cubedsphere'
-    integer, optional, intent(in):: iPanelIn
+    ! panel angles; 0: the one-panel 'cubedsphere'
+    integer, intent(in):: iPanel
 
     integer:: i
     real:: Coord_DI(MaxDim,4), Xyz_DI(MaxDim,4)
@@ -2121,14 +2121,12 @@ contains
 
     ! Convert to Xyz coordinate
     do i = 1, 4
-       if(present(iPanelIn))then
-          if(iPanelIn > 0)then
-             call cube_panel_to_xyz(iPanelIn, Coord_DI(2,i), Coord_DI(3,i), &
-                  Xyz_DI(:,i))
-             CYCLE
-          end if
+       if(iPanel > 0)then
+          call cube_panel_to_xyz(iPanel, Coord_DI(2,i), Coord_DI(3,i), &
+               Xyz_DI(:,i))
+       else
+          call coord_to_xyz(Coord_DI(:,i), Xyz_DI(:,i))
        end if
-       call coord_to_xyz(Coord_DI(:,i), Xyz_DI(:,i))
     end do
 
     ! Calculate the cos of the 4 sides and the two diagonals

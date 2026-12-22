@@ -5,7 +5,6 @@ subroutine exchange_messages_sphere
 
   use ModGitmBatl, only: gitm_message_pass
   use ModGITM
-  use ModInputs, only: UseIonAdvection
   use ModPlanet, only: NonMagnetic
   use ModConstants, only: pi
   use ModGitmGeometry, only: iMinK_, iMaxK_, has_pole
@@ -24,47 +23,9 @@ subroutine exchange_messages_sphere
 
     call report("Starting to check a new block", 3)
 
-    if (has_pole(iBlock, iMinK_)) then
-
-      Velocity(:, :, -1:0, iNorth_, iBlock) = &
-        -Velocity(:, :, -1:0, iNorth_, iBlock)
-      Velocity(:, :, -1:0, iEast_, iBlock) = &
-        -Velocity(:, :, -1:0, iEast_, iBlock)
-
-      if (NonMagnetic) then
-        IVelocity(:, :, -1:0, iNorth_, iBlock) = &
-          -IVelocity(:, :, -1:0, iNorth_, iBlock)
-        IVelocity(:, :, -1:0, iEast_, iBlock) = &
-          -IVelocity(:, :, -1:0, iEast_, iBlock)
-      else
-        IVelocityPar(:, :, -1:0, iNorth_, iBlock) = &
-          -IVelocityPar(:, :, -1:0, iNorth_, iBlock)
-        IVelocityPar(:, :, -1:0, iEast_, iBlock) = &
-          -IVelocityPar(:, :, -1:0, iEast_, iBlock)
-      endif
-
-    endif
-
-    if (has_pole(iBlock, iMaxK_)) then
-
-      Velocity(:, :, nLats + 1:nLats + 2, iNorth_, iBlock) = &
-        -Velocity(:, :, nLats + 1:nLats + 2, iNorth_, iBlock)
-      Velocity(:, :, nLats + 1:nLats + 2, iEast_, iBlock) = &
-        -Velocity(:, :, nLats + 1:nLats + 2, iEast_, iBlock)
-
-      if (NonMagnetic) then
-        IVelocity(:, :, nLats + 1:nLats + 2, iNorth_, iBlock) = &
-          -IVelocity(:, :, nLats + 1:nLats + 2, iNorth_, iBlock)
-        IVelocity(:, :, nLats + 1:nLats + 2, iEast_, iBlock) = &
-          -IVelocity(:, :, nLats + 1:nLats + 2, iEast_, iBlock)
-      else
-        IVelocityPar(:, :, nLats + 1:nLats + 2, iNorth_, iBlock) = &
-          -IVelocityPar(:, :, nLats + 1:nLats + 2, iNorth_, iBlock)
-        IVelocityPar(:, :, nLats + 1:nLats + 2, iEast_, iBlock) = &
-          -IVelocityPar(:, :, nLats + 1:nLats + 2, iEast_, iBlock)
-      endif
-
-    endif
+    ! Past a pole the local east and north directions are reversed
+    if (has_pole(iBlock, iMinK_)) call flip_horizontal_vectors(-1, 0)
+    if (has_pole(iBlock, iMaxK_)) call flip_horizontal_vectors(nLats + 1, nLats + 2)
 
     if (minval(temperature(1:nAlts, 1:nLons, 1:nLats, iBlock)) < 100.0) then
       write(*, *) "Low Temperature : ", iBlock, &
@@ -82,4 +43,23 @@ subroutine exchange_messages_sphere
 
   call end_timing("Message Pass")
 
+contains
+  !============================================================================
+  subroutine flip_horizontal_vectors(iLatMin, iLatMax)
+    ! Reverse the horizontal components in the ghost cells iLatMin:iLatMax
+
+    integer, intent(in) :: iLatMin, iLatMax
+    !--------------------------------------------------------------------------
+    Velocity(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock) = &
+      -Velocity(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock)
+    if (NonMagnetic) then
+      IVelocity(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock) = &
+        -IVelocity(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock)
+    else
+      IVelocityPar(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock) = &
+        -IVelocityPar(:, :, iLatMin:iLatMax, iEast_:iNorth_, iBlock)
+    endif
+
+  end subroutine flip_horizontal_vectors
+  !============================================================================
 end subroutine exchange_messages_sphere

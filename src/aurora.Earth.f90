@@ -5,7 +5,7 @@ subroutine aurora(iBlock)
 
   use ModGITM
   use ModSources
-  use ModTime, only: tSimulation, CurrentTime
+  use ModTime, only: tSimulation
   use ModInputs
   use ModConstants
   use ModUserGITM
@@ -13,14 +13,13 @@ subroutine aurora(iBlock)
   use ModIEGITM
   use ModMpi
   use ModIndicesInterfaces
-  use ModElectrodynamics, only: IEModel_
 
   implicit none
 
   integer, intent(in) :: iBlock
 
   real :: Q0
-  integer :: iLat, iLon, n, iError, iErr, iEnergy
+  integer :: iLat, iLon, n, iErr, iEnergy
   logical :: HasSomeAurora
   real, dimension(ED_N_Energies) :: &
     e_diffuse_ED_flux, i_diffuse_ED_flux, mono_ED_flux, wave_ED_flux, &

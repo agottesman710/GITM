@@ -7,7 +7,7 @@ subroutine init_grid
   use ModInputs
   use ModConstants
   use ModPlanet
-  use ModGitmBatl, only: init_gitm_batl
+  use ModGitmBatl, only: init_gitm_batl, is_stretched_grid
   use ModGitmAmr, only: DoAmr
   use ModGitmGeometry, only: init_mod_geometry, IsLonLatGrid, nRootPanel
   use UABATL_lib, only: nInitialAmrLevel
@@ -51,14 +51,14 @@ subroutine init_grid
 
   ! Refined blocks have uniform latitude cells, so a stretched grid
   ! (#STRETCH / #NEWSTRETCH) cannot be adapted dynamically (#DOAMR).
-  if (DoAmr .and. (StretchingPercentage > 0.0 .or. NewStretchedGrid)) &
+  if (DoAmr .and. is_stretched_grid()) &
     call stop_gitm('init_grid: #STRETCH cannot be used with #DOAMR (dynamic AMR)')
 
   ! The grid (also the 1D column: one BATL block)
   call init_gitm_batl
 
-  ! Allocate all module-level grid arrays (Stage A: every grid array is
-  ! (alt, lon, lat, ..., iBlock) and sized with nBlocksMax).
+  ! Allocate all module-level grid arrays: (alt, lon, lat, ..., iBlock),
+  ! sized with nBlocksMax
   call init_mod_euv
   call init_mod_sources
   call init_mod_electrodynamics

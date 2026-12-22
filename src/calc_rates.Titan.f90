@@ -359,7 +359,7 @@ subroutine calc_viscosity_coef(iBlock)
   !     ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)  = 0.0
   !     ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iN4S_)  = 0.0
 
-  ! Stage A: the old statement wrote ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)
+  ! The original statement wrote ViscCoefS(1:nLons,1:nLats,-1:nAlts+2,iH_)
   ! although ViscCoefS has only the altitudes 0:nAlts+1 (pre-existing
   ! out-of-bounds write).  In the old (lon,lat,alt,species) layout the two
   ! out-of-range altitude planes aliased altitude nAlts+1 of species iH_-1

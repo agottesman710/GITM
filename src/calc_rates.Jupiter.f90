@@ -197,9 +197,6 @@ subroutine calc_rates(iBlock)
   !   Mixing Ratios needed for Kt and Km calculations below
   !   Temperature Arrays needed for Kt amd Km calculation below
 
-  ! Stage A: former alt-outer slab loop (iAlt = 0, nAlts+1) written as
-  ! whole-array sections (element-wise identical, contiguous in alt)
-
   !   Mixing Ratios
   po(0:nAlts + 1, :, :) = &
     NDensityS(0:nAlts + 1, :, :, iO_, iBlock)/mnd(0:nAlts + 1, :, :)
@@ -229,7 +226,7 @@ subroutine calc_rates(iBlock)
   !---- KM=((PO*3.9)+(PN2*3.42))*TT*1.E-06 +(PCO*COKM)+(PCO2*CO2KM)
   !---- KT=((PO*75.9)+(PN2*56.))*TT +(PCO*COKT)+(PCO2*CO2KT)
   ! -------------------------------------------------------------------------------
-  ! Loop order lon/lat/alt KEPT (Stage A): crn and prco are only set for some
+  ! Keep the loop order lon, lat, alt: crn and prco are only set for some
   ! temperature ranges and otherwise carry over from the previous point.
   do iLon = -1, nLons + 2
     do iLat = -1, nLats + 2
@@ -285,7 +282,6 @@ subroutine calc_rates(iBlock)
 
   if (iDebugLevel > 4) write(*, *) "=====> Before cp and kappatemp", iblock
 
-  ! Stage A: alt-outer slab loop re-nested to lat/lon/alt (element-wise identical)
   do iLat = 1, nLats
     do iLon = 1, nLons
       do iAlt = 0, nAlts + 1
@@ -322,9 +318,7 @@ subroutine calc_rates(iBlock)
     !         TempUnit(iAlt,1:nLons,1:nLats,iBlock)/ 1000.)**(-0.71)
     !   MTGCM formulation for Molecular Viscosity requires cgs to mks conversion
 
-    ! Stage A: the old statement ViscCoef(:, :, iAlt) = kmmix(1:nLons, 1:nLats, iAlt)
-    ! was non-conforming ((nLons+2)x(nLats+2) = nLons x nLats); only the physical
-    ! cells 1:nLons, 1:nLats are set now (same as calc_rates.Mars/Venus).
+    ! Only the physical cells are set (as in calc_rates.Mars/Venus)
         ViscCoef(iAlt, iLon, iLat, iBlock) = kmmix(iAlt, iLon, iLat)
 
 !     Visc_3D(iAlt,:,:,iBlock) =  kmmix(iAlt,1:nLons,1:nLats)

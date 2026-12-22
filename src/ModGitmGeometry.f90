@@ -30,7 +30,7 @@ module ModGitmGeometry
   public :: init_mod_geometry, clean_mod_geometry
   public :: set_cell_coord, set_block_geometry, lonlat_to_coord
   public :: is_domain_edge, has_pole
-  public :: cube_coord_j, cube_xi
+  public :: cube_coord_j, cube_xi, inv_sin_grid_angle
 
   ! The horizontal index directions
   integer, parameter, public :: iDirJ_ = 1, iDirK_ = 2
@@ -118,53 +118,33 @@ contains
 
     if (allocated(CoordJ_GB)) RETURN
 
-    allocate(CoordJ_GB(-1:nLons + 2, nBlocksMax))
-    allocate(iPanel_B(nBlocksMax))
-    iPanel_B = 0
-    allocate(CoordK_GB(-1:nLats + 2, nBlocksMax))
-    CoordJ_GB = 0.0
-    CoordK_GB = 0.0
+    allocate(CoordJ_GB(-1:nLons + 2, nBlocksMax), source=0.0)
+    allocate(CoordK_GB(-1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(iPanel_B(nBlocksMax), source=0)
 
-    allocate(Longitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(Latitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(SinLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(CosLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(TanLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    Longitude_GB = 0.0
-    Latitude_GB = 0.0
-    SinLatitude_GB = 0.0
-    CosLatitude_GB = 0.0
-    TanLatitude_GB = 0.0
+    allocate(Longitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(Latitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(SinLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(CosLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(TanLatitude_GB(-1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
 
     allocate(CellLength_GDB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 2, &
-                            nBlocksMax))
+                            nBlocksMax), source=0.0)
     allocate(InvCellLength_GDB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 2, &
-                               nBlocksMax))
+                               nBlocksMax), source=0.0)
     allocate(FaceDist_GDB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 2, &
-                          nBlocksMax))
+                          nBlocksMax), source=0.0)
     allocate(InvFaceDist_GDB(-1:nAlts + 2, -1:nLons + 2, -1:nLats + 2, 2, &
-                             nBlocksMax))
-    ! Defined values in the unused blocks (set_block_geometry fills a block)
-    CellLength_GDB = 0.0
-    InvCellLength_GDB = 0.0
-    FaceDist_GDB = 0.0
-    InvFaceDist_GDB = 0.0
+                             nBlocksMax), source=0.0)
 
-    allocate(AngularScale_DGB(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(DirToEN_DDGB(2, 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(FaceNormal_DDGB(2, 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax))
-    AngularScale_DGB = 0.0
-    allocate(FaceScaleJ_GB(0:nLons + 2, -1:nLats + 2, nBlocksMax))
-    allocate(FaceScaleK_GB(-1:nLons + 2, 0:nLats + 2, nBlocksMax))
-    FaceScaleJ_GB = 0.0
-    FaceScaleK_GB = 0.0
-    DirToEN_DDGB = 0.0
-    FaceNormal_DDGB = 0.0
+    allocate(AngularScale_DGB(2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(DirToEN_DDGB(2, 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(FaceNormal_DDGB(2, 2, -1:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(FaceScaleJ_GB(0:nLons + 2, -1:nLats + 2, nBlocksMax), source=0.0)
+    allocate(FaceScaleK_GB(-1:nLons + 2, 0:nLats + 2, nBlocksMax), source=0.0)
 
-    allocate(GradCoefJ_IGB(-1:1, 0:nLons + 1, nBlocksMax))
-    allocate(GradCoefK_IGB(-1:1, 0:nLats + 1, nBlocksMax))
-    GradCoefJ_IGB = 0.0
-    GradCoefK_IGB = 0.0
+    allocate(GradCoefJ_IGB(-1:1, 0:nLons + 1, nBlocksMax), source=0.0)
+    allocate(GradCoefK_IGB(-1:1, 0:nLats + 1, nBlocksMax), source=0.0)
 
   end subroutine init_mod_geometry
   !============================================================================
@@ -204,13 +184,7 @@ contains
       enddo
     enddo
 
-    ! The sine, the cosine and the limited tangent of the latitude
-    SinLatitude_GB(:, :, iBlock) = sin(Latitude_GB(:, :, iBlock))
-    TanLatitude_GB(:, :, iBlock) = &
-      min(abs(tan(Latitude_GB(:, :, iBlock))), 100.0)* &
-      sign(1.0, Latitude_GB(:, :, iBlock))
-
-    CosLatitude_GB(:, :, iBlock) = cos(Latitude_GB(:, :, iBlock))
+    call set_latitude_functions(iBlock)
 
     ! The metric of the grid lines: on rlonlat the grid lines are the
     ! parallels (J) and meridians (K), orthogonal and along east and north
@@ -233,6 +207,33 @@ contains
     enddo
 
   end subroutine set_cell_coord
+  !============================================================================
+  subroutine set_latitude_functions(iBlock)
+
+    ! The sine, the cosine and the limited tangent of the latitude
+
+    integer, intent(in) :: iBlock
+    !--------------------------------------------------------------------------
+    SinLatitude_GB(:, :, iBlock) = sin(Latitude_GB(:, :, iBlock))
+    CosLatitude_GB(:, :, iBlock) = cos(Latitude_GB(:, :, iBlock))
+    TanLatitude_GB(:, :, iBlock) = &
+      min(abs(tan(Latitude_GB(:, :, iBlock))), 100.0)* &
+      sign(1.0, Latitude_GB(:, :, iBlock))
+
+  end subroutine set_latitude_functions
+  !============================================================================
+  real function inv_sin_grid_angle(j, k, iBlock)
+
+    ! 1/sin of the angle between the J and K grid lines, |det DirToEN|
+    ! (1 on rlonlat). Cell area = the two cell lengths / inv_sin_grid_angle.
+
+    integer, intent(in) :: j, k, iBlock
+    !--------------------------------------------------------------------------
+    inv_sin_grid_angle = &
+      abs(DirToEN_DDGB(1, 1, j, k, iBlock)*DirToEN_DDGB(2, 2, j, k, iBlock) &
+          - DirToEN_DDGB(1, 2, j, k, iBlock)*DirToEN_DDGB(2, 1, j, k, iBlock))
+
+  end function inv_sin_grid_angle
   !============================================================================
   subroutine set_cube_cell_coord(iBlock)
 
@@ -309,11 +310,7 @@ contains
       enddo
     enddo
 
-    SinLatitude_GB(:, :, iBlock) = sin(Latitude_GB(:, :, iBlock))
-    TanLatitude_GB(:, :, iBlock) = &
-      min(abs(tan(Latitude_GB(:, :, iBlock))), 100.0)* &
-      sign(1.0, Latitude_GB(:, :, iBlock))
-    CosLatitude_GB(:, :, iBlock) = cos(Latitude_GB(:, :, iBlock))
+    call set_latitude_functions(iBlock)
 
     ! The metric on the faces: |d(P/|P|)/dEta| at the J faces and
     ! |d(P/|P|)/dXi| at the K faces
@@ -477,8 +474,6 @@ contains
       has_pole = CoordK_GB(0, iBlock) < -pi/2.0
     case (iMaxK_)
       has_pole = CoordK_GB(nLats + 1, iBlock) > pi/2.0
-    case default
-      has_pole = .false.
     end select
 
   end function has_pole
@@ -505,7 +500,7 @@ contains
     integer, intent(in) :: iBlock
 
     integer :: iAlt, iLon, iLat, iDir
-    real :: DistM, DistP, Ratio2, InvDenom
+    real :: CellScale_D(2), FaceScale_D(2)
     !--------------------------------------------------------------------------
 
     ! Calculate vertical cell sizes
@@ -540,70 +535,52 @@ contains
     ! Precalculate the physical size of cells in the J and K directions
     do iLat = 0, nLats + 1
       do iLon = 0, nLons + 1
+
+        ! The metric of the grid lines in the cell and on its lower faces
+        if (UseGenericOps) then
+          ! No limit near the poles
+          CellScale_D = AngularScale_DGB(:, iLon, iLat, iBlock)
+          FaceScale_D(iDirJ_) = 0.5*(CellScale_D(iDirJ_) &
+                                     + AngularScale_DGB(iDirJ_, iLon - 1, iLat, iBlock))
+          FaceScale_D(iDirK_) = 0.5*(CellScale_D(iDirK_) &
+                                     + AngularScale_DGB(iDirK_, iLon, iLat - 1, iBlock))
+        else
+          CellScale_D(iDirJ_) = max(abs(CosLatitude_GB(iLon, iLat, iBlock)), 0.01)
+          CellScale_D(iDirK_) = 1.0
+          FaceScale_D = CellScale_D
+        endif
+
         do iAlt = -1, nAlts + 2
           ! This is the cell size assuming that cell interface is half way
+          CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = 0.5* &
+            (CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
+            RadialDistance_GB(iAlt, iLon, iLat, iBlock)*CellScale_D(iDirJ_)
           CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = 0.5* &
             (CoordK_GB(iLat + 1, iBlock) - CoordK_GB(iLat - 1, iBlock))* &
-            RadialDistance_GB(iAlt, iLon, iLat, iBlock)
+            RadialDistance_GB(iAlt, iLon, iLat, iBlock)*CellScale_D(iDirK_)
 
           ! This is the distance between neighboring cells
           ! Note that face(i) is between cells i and i-1 (like in BATSRUS)
+          FaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = &
+            (CoordJ_GB(iLon, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
+            0.5*(RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
+                 + RadialDistance_GB(iAlt, iLon - 1, iLat, iBlock)) &
+            *FaceScale_D(iDirJ_)
           FaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = &
             (CoordK_GB(iLat, iBlock) - CoordK_GB(iLat - 1, iBlock))* &
             0.5*(RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-                 + RadialDistance_GB(iAlt, iLon, iLat - 1, iBlock))
-
-          if (UseGenericOps) then
-            ! The cell size and the distance between neighboring cells
-            ! from the metric of the grid lines (no limit near the poles).
-            ! Along K the metric is 1 on rlonlat (no change there).
-            CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = &
-              CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock)* &
-              AngularScale_DGB(iDirK_, iLon, iLat, iBlock)
-            FaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock) = &
-              FaceDist_GDB(iAlt, iLon, iLat, iDirK_, iBlock) &
-              *0.5*(AngularScale_DGB(iDirK_, iLon, iLat, iBlock) &
-                    + AngularScale_DGB(iDirK_, iLon, iLat - 1, iBlock))
-            CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = 0.5* &
-              (CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
-              RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
-              AngularScale_DGB(iDirJ_, iLon, iLat, iBlock)
-            FaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = &
-              (CoordJ_GB(iLon, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
-              0.5*(RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-                   + RadialDistance_GB(iAlt, iLon - 1, iLat, iBlock)) &
-              *0.5*(AngularScale_DGB(iDirJ_, iLon, iLat, iBlock) &
-                    + AngularScale_DGB(iDirJ_, iLon - 1, iLat, iBlock))
-          else
-            ! This is the cell size assuming that cell interface is half way
-            CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = 0.5* &
-              (CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
-              RadialDistance_GB(iAlt, iLon, iLat, iBlock)* &
-              max(abs(CosLatitude_GB(iLon, iLat, iBlock)), 0.01)
-
-            ! This is the distance between neighboring cells
-            FaceDist_GDB(iAlt, iLon, iLat, iDirJ_, iBlock) = &
-              (CoordJ_GB(iLon, iBlock) - CoordJ_GB(iLon - 1, iBlock))* &
-              0.5*(RadialDistance_GB(iAlt, iLon, iLat, iBlock) &
-                   + RadialDistance_GB(iAlt, iLon - 1, iLat, iBlock)) &
-              *max(abs(CosLatitude_GB(iLon, iLat, iBlock)), 0.01)
-          endif
+                 + RadialDistance_GB(iAlt, iLon, iLat - 1, iBlock)) &
+            *FaceScale_D(iDirK_)
 
           CellVolume(iAlt, iLon, iLat, iBlock) = &
             CellLength_GDB(iAlt, iLon, iLat, iDirJ_, iBlock)* &
             CellLength_GDB(iAlt, iLon, iLat, iDirK_, iBlock)* &
             dAlt_GB(iAlt, iLon, iLat, iBlock)
 
-          ! Non-orthogonal grid lines (cubed sphere): the area is the product
-          ! of the lengths times the sine of the angle between the lines,
-          ! 1/|det DirToEN|
+          ! Non-orthogonal grid lines
           if (.not. IsLonLatGrid) CellVolume(iAlt, iLon, iLat, iBlock) = &
             CellVolume(iAlt, iLon, iLat, iBlock) &
-            /abs(DirToEN_DDGB(1, 1, iLon, iLat, iBlock)* &
-                 DirToEN_DDGB(2, 2, iLon, iLat, iBlock) &
-                 - DirToEN_DDGB(1, 2, iLon, iLat, iBlock)* &
-                 DirToEN_DDGB(2, 1, iLon, iLat, iBlock))
-
+            /inv_sin_grid_angle(iLon, iLat, iBlock)
         enddo
       enddo
 
@@ -627,28 +604,33 @@ contains
 
     ! The coefficients of the gradient along J and K (ghost cells 0 and n+1
     ! included, for the gradients that fill ghost cells)
-    do iLon = 0, nLons + 1
-      DistM = CoordJ_GB(iLon, iBlock) - CoordJ_GB(iLon - 1, iBlock)
-      DistP = CoordJ_GB(iLon + 1, iBlock) - CoordJ_GB(iLon, iBlock)
-      Ratio2 = (DistM/DistP)**2
-      InvDenom = 1.0/(Ratio2*DistP + DistM)
+    call set_grad_coef(nLons, CoordJ_GB(:, iBlock), GradCoefJ_IGB(:, :, iBlock))
+    call set_grad_coef(nLats, CoordK_GB(:, iBlock), GradCoefK_IGB(:, :, iBlock))
 
-      GradCoefJ_IGB(1, iLon, iBlock) = InvDenom*Ratio2
-      GradCoefJ_IGB(0, iLon, iBlock) = InvDenom*(1 - Ratio2)
-      GradCoefJ_IGB(-1, iLon, iBlock) = -InvDenom
-    enddo
+  contains
+    !==========================================================================
+    subroutine set_grad_coef(n, Coord_G, Coef_IG)
 
-    do iLat = 0, nLats + 1
-      DistM = CoordK_GB(iLat, iBlock) - CoordK_GB(iLat - 1, iBlock)
-      DistP = CoordK_GB(iLat + 1, iBlock) - CoordK_GB(iLat, iBlock)
-      Ratio2 = (DistM/DistP)**2
-      InvDenom = 1.0/(Ratio2*DistP + DistM)
+      integer, intent(in) :: n
+      real, intent(in) :: Coord_G(-1:n + 2)
+      real, intent(out) :: Coef_IG(-1:1, 0:n + 1)
 
-      GradCoefK_IGB(1, iLat, iBlock) = InvDenom*Ratio2
-      GradCoefK_IGB(0, iLat, iBlock) = InvDenom*(1 - Ratio2)
-      GradCoefK_IGB(-1, iLat, iBlock) = -InvDenom
-    enddo
+      integer :: i
+      real :: DistM, DistP, Ratio2, InvDenom
+      !------------------------------------------------------------------------
+      do i = 0, n + 1
+        DistM = Coord_G(i) - Coord_G(i - 1)
+        DistP = Coord_G(i + 1) - Coord_G(i)
+        Ratio2 = (DistM/DistP)**2
+        InvDenom = 1.0/(Ratio2*DistP + DistM)
 
+        Coef_IG(1, i) = InvDenom*Ratio2
+        Coef_IG(0, i) = InvDenom*(1 - Ratio2)
+        Coef_IG(-1, i) = -InvDenom
+      enddo
+
+    end subroutine set_grad_coef
+    !==========================================================================
   end subroutine set_block_geometry
   !============================================================================
 end module ModGitmGeometry
